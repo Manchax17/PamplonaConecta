@@ -1,4 +1,4 @@
-:- module(base_datos, [leer_grafo/3, sqlite_consulta/5, aplicar_sql/3]).
+:- module(base_datos, [leer_grafo/3, sqlite_consulta/5, aplicar_sql/3, preparar_esquema/1]).
 
 :- use_module(library(crypto), [hex_bytes/2]).
 :- use_module(library(http/json)).
@@ -17,6 +17,14 @@ leer_grafo(Archivo, Usuarios, Amistades) :-
                 FROM amistades;",
     sqlite_consulta(Archivo, lectura, Consulta, [], Filas),
     separar_filas(Filas, Usuarios, Amistades).
+
+preparar_esquema(Archivo) :-
+    sqlite_consulta(Archivo, lectura, "PRAGMA user_version;", [], [Fila]),
+    Version = Fila.user_version,
+    (   Version == 1 -> true
+    ;   Version == 0 -> aplicar_sql(Archivo, 'esquema.sql', [])
+    ;   throw(error(domain_error(version_esquema, Version), _))
+    ).
 
 aplicar_sql(Archivo, Nombre, Parametros) :-
     source_file(aplicar_sql(_, _, _), Fuente),

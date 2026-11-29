@@ -68,11 +68,13 @@ class Integracion(unittest.TestCase):
             self.assertEqual(respuesta.status, 200)
             return respuesta.headers.get_content_type(), respuesta.read().decode()
 
-    def api(self, ruta, datos=None, cliente=None, cabecera=True, tipo="application/json"):
+    def api(self, ruta, datos=None, cliente=None, cabecera=True, tipo="application/json", usar_prueba=True):
         cliente = cliente or self.cliente
         headers = {"Content-Type": tipo}
         if cabecera:
             headers["X-Pamplona-Request"] = "1"
+        if usar_prueba and (prueba := self.pruebas_sesion.get(self.url)):
+            headers["X-Pamplona-Session"] = prueba
         request = Request(self.url + "/api/" + ruta,
                           None if datos is None else json.dumps(datos).encode(), headers)
         try:
@@ -85,9 +87,38 @@ class Integracion(unittest.TestCase):
 
     def setUp(self):
         self.cliente = build_opener(HTTPCookieProcessor(CookieJar()))
+        self.pruebas_sesion = {}
 
     def ingresar(self, correo="maria@unipamplona.edu.co", clave="PamplonaDemo2026!", cliente=None):
-        return self.api("autenticacion/ingreso", {"correo": correo, "clave": clave}, cliente)
+        respuesta = self.api("autenticacion/ingreso", {"correo": correo, "clave": clave}, cliente)
+        if respuesta[0] == 200 and "prueba_sesion" in respuesta[1]:
+            self.pruebas_sesion[self.url] = respuesta[1]["prueba_sesion"]
+        return respuesta
+
+    def test_sesion_requiere_cookie_y_prueba_del_origen(self):
+        estado, cuerpo, headers = self.ingresar()
+        self.assertEqual(estado, 200)
+        sin_sesion = (401, {"error": "Inicia sesión para continuar."})
+        ruta = "autenticacion/sesion"
+        self.assertEqual(self.api(ruta, usar_prueba=False)[:2], sin_sesion)
+        prueba = cuerpo["prueba_sesion"]
+        self.assertRegex(prueba, r"\A[0-9a-f]{64}\Z")
+        self.assertNotEqual(prueba, headers["Set-Cookie"].split(";", 1)[0].split("=", 1)[1])
+        self.assertEqual(self.api(ruta, cliente=build_opener())[:2], sin_sesion)
+        self.assertEqual(self.api(ruta)[:2], (200, {"usuario": cuerpo["usuario"]}))
+
+    def test_reinicio_normal_lee_esquema_vigente_con_escritura_reservada(self):
+        with tempfile.TemporaryDirectory() as temporal, ExitStack() as salida:
+            base = Path(temporal) / "demo.sqlite"
+            self.crear_demo(base)
+            with ExitStack() as arranque:
+                self.iniciar(base, arranque.callback, "--demo")
+            with closing(sqlite3.connect(base)) as bloqueo:
+                bloqueo.execute("BEGIN IMMEDIATE")
+                self.url = self.iniciar(base, salida.callback)
+                self.assertEqual(self.leer("/")[0], "text/html")
+                self.assertEqual(self.ingresar(clave="clave incorrecta")[:2],
+                                 (401, {"error": "Correo o contraseña incorrectos."}))
 
     def recomendaciones(self):
         estado, datos, _ = self.api("recomendaciones")
@@ -155,11 +186,11 @@ class Integracion(unittest.TestCase):
         self.assertEqual(self.ingresar(datos["correo"], "clave incorrecta")[:2],
                          (401, {"error": "Correo o contraseña incorrectos."}))
         estado, cuerpo, headers = self.ingresar(datos["correo"], datos["clave"])
-        self.assertEqual((estado, cuerpo), (200, {"usuario": usuaria}))
+        self.assertEqual((estado, cuerpo), (200, {"usuario": usuaria, "prueba_sesion": self.pruebas_sesion.get(self.url)}))
         self.assertNotIn("Access-Control-Allow-Origin", headers)
         self.assertEqual(self.api("autenticacion/sesion")[:2], (200, {"usuario": usuaria}))
         cookie = headers["Set-Cookie"]
-        for atributo in ("HttpOnly", "SameSite=Strict", "Path=/"):
+        for atributo in ("HttpOnly", "SameSite=Strict", "Path=/", "Max-Age=28800"):
             self.assertIn(atributo, cookie)
         self.assertEqual(self.recomendaciones(), {"usuario": usuaria, "recomendaciones": []})
         self.assertEqual(self.api("autenticacion/salir", {}, cabecera=False)[:2],
@@ -168,7 +199,8 @@ class Integracion(unittest.TestCase):
         self.assertEqual(self.api("autenticacion/salir", {})[:2], (200, {"estado": "ok"}))
         self.assertEqual(self.api("recomendaciones")[:2], sin_sesion)
         capturada = cookie.split(";", 1)[0]
-        request = Request(self.url + "/api/autenticacion/sesion", headers={"Cookie": capturada})
+        request = Request(self.url + "/api/autenticacion/sesion",
+                          headers={"Cookie": capturada, "X-Pamplona-Session": cuerpo["prueba_sesion"]})
         with self.assertRaises(HTTPError) as err:
             urlopen(request, timeout=3)
         with err.exception as respuesta:

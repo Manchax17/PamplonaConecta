@@ -8,6 +8,7 @@ const cuenta = document.querySelector("#cuenta-activa");
 const ingreso = document.querySelector("#form-ingreso");
 const registro = document.querySelector("#form-registro");
 const pestanas = [...document.querySelectorAll('[role="tab"]')];
+const clavePruebaSesion = "pamplona_prueba_sesion";
 
 function elemento(etiqueta, texto) {
   const nodo = document.createElement(etiqueta);
@@ -30,13 +31,16 @@ function tarjeta(persona) {
 }
 
 async function api(ruta, datos) {
-  const opciones = datos === undefined ? {} : {
+  const opciones = datos === undefined ? {headers: {}} : {
     method: "POST",
     headers: {"Content-Type": "application/json", "X-Pamplona-Request": "1"},
     body: JSON.stringify(datos),
   };
+  const prueba = localStorage.getItem(clavePruebaSesion);
+  if (prueba) opciones.headers["X-Pamplona-Session"] = prueba;
   const fallo = "No pudimos procesar la petición. Inténtalo de nuevo.";
-  const respuesta = await fetch(`/api/${ruta}`, opciones).catch(() => { throw new Error(fallo); });
+  const respuesta = await fetch(`/api/${ruta}`, {...opciones, mode: "same-origin"})
+    .catch(() => { throw new Error(fallo); });
   const cuerpo = await respuesta.json().catch(() => null);
   if (!respuesta.ok || cuerpo === null) {
     throw Object.assign(new Error(cuerpo?.error || fallo), {codigo: respuesta.status});
@@ -111,6 +115,7 @@ async function operar(evento, accion) {
 
 ingreso.addEventListener("submit", (evento) => operar(evento, async () => {
   const datos = await api("autenticacion/ingreso", Object.fromEntries(new FormData(ingreso)));
+  localStorage.setItem(clavePruebaSesion, datos.prueba_sesion);
   ingreso.reset();
   await cargarComunidad(datos.usuario);
 }));
@@ -124,6 +129,7 @@ registro.addEventListener("submit", (evento) => operar(evento, async () => {
 }));
 document.querySelector("#salir").addEventListener("click", (evento) => operar(evento, async () => {
   await api("autenticacion/salir", {});
+  localStorage.removeItem(clavePruebaSesion);
   mostrarSesion(null);
   seleccionar(0, true);
   estadoCuenta.textContent = "Sesión cerrada.";

@@ -35,9 +35,9 @@ respuesta(registro, Base, Peticion) :-
 respuesta(ingreso, Base, Peticion) :-
     datos_json(Peticion, Datos),
     token_peticion(Peticion, Anterior),
-    iniciar_sesion(Base, Datos, Anterior, Usuario, Token, Duracion),
-    cookie_sesion(Token, Duracion),
-    reply_json_dict(_{usuario:Usuario}).
+    iniciar_sesion(Base, Datos, Anterior, Usuario, partes(Cookie, Prueba), Duracion),
+    cookie_sesion(Cookie, Duracion),
+    reply_json_dict(_{usuario:Usuario, prueba_sesion:Prueba}).
 respuesta(sesion, Base, Peticion) :-
     requiere_sesion(Base, Peticion, Usuario),
     reply_json_dict(_{usuario:Usuario}).
@@ -78,9 +78,10 @@ datos_json(Peticion, Datos) :-
     ).
 
 token_peticion(Peticion, Token) :-
-    (   memberchk(cookie(Cookies), Peticion), memberchk(pamplona_sesion=Valor, Cookies)
-    ->  Token = Valor
-    ;   Token = ''
+    (   memberchk(cookie(Cookies), Peticion), memberchk(pamplona_sesion=Cookie, Cookies),
+        memberchk(x_pamplona_session(Prueba), Peticion)
+    ->  Token = partes(Cookie, Prueba)
+    ;   Token = sin_token
     ).
 
 % Evita que el analizador CGI convierta Max-Age en max_age.

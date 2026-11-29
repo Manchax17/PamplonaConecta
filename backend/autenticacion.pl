@@ -33,7 +33,7 @@ registrar(Base, Datos, Id) :-
     ;   throw(error_api(409, "El correo ya está registrado."))
     ).
 
-iniciar_sesion(Base, Datos, Anterior, Usuario, Token, Duracion) :-
+iniciar_sesion(Base, Datos, Anterior, Usuario, partes(Cookie, Prueba), Duracion) :-
     (   correo_normalizado(Datos, Correo), clave(Datos, Clave),
         sqlite_consulta(Base, lectura,
             "SELECT u.id, u.nombre, c.clave_hash
@@ -45,9 +45,9 @@ iniciar_sesion(Base, Datos, Anterior, Usuario, Token, Duracion) :-
     ;   throw(error_api(401, "Correo o contraseña incorrectos."))
     ),
     ( hash_token(Anterior, HashAnterior) -> true ; HashAnterior = "" ),
-    crypto_n_random_bytes(32, Bytes),
-    hex_bytes(Token, Bytes),
-    hash_token(Token, Hash),
+    parte_aleatoria(Cookie),
+    parte_aleatoria(Prueba),
+    hash_token(partes(Cookie, Prueba), Hash),
     Duracion = 28800,
     number_string(Duracion, Segundos),
     sqlite_consulta(Base, escritura,
@@ -75,8 +75,14 @@ cerrar_sesion(Base, Token) :-
     ;   true
     ).
 
-hash_token(Token, Hash) :-
-    re_match("\\A[0-9a-f]{64}\\z", Token),
+parte_aleatoria(Parte) :-
+    crypto_n_random_bytes(32, Bytes),
+    hex_bytes(Parte, Bytes).
+
+hash_token(partes(Cookie, Prueba), Hash) :-
+    re_match("\\A[0-9a-f]{64}\\z", Cookie),
+    re_match("\\A[0-9a-f]{64}\\z", Prueba),
+    atom_concat(Cookie, Prueba, Token),
     crypto_data_hash(Token, Hash, [algorithm(sha256)]).
 
 campo_perfil(Datos, Campo, Valor) :-

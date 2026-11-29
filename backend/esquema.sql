@@ -27,4 +27,5 @@ CREATE TABLE IF NOT EXISTS sesiones (
 
 CREATE INDEX IF NOT EXISTS sesiones_expira ON sesiones (expira);
 
+PRAGMA user_version = 1;
 COMMIT;

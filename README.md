@@ -24,12 +24,14 @@ El servidor escucha solo en la máquina local. Si el puerto 8093 está ocupado, 
 | Petición | Resultado |
 | --- | --- |
 | `POST /api/autenticacion/registro` | Recibe `nombre`, `programa`, `correo` y `clave`; devuelve `usuario_id` sin iniciar sesión. |
-| `POST /api/autenticacion/ingreso` | Recibe `correo` y `clave`; devuelve `usuario` y crea una cookie de sesión HttpOnly y SameSite=Strict. |
+| `POST /api/autenticacion/ingreso` | Recibe `correo` y `clave`; devuelve `usuario` y `prueba_sesion`, y crea una cookie de sesión HttpOnly y SameSite=Strict. |
 | `GET /api/autenticacion/sesion` | Devuelve el `usuario` de la sesión o un 401. |
 | `GET /api/recomendaciones` | Devuelve `usuario` y `recomendaciones` para la sesión activa o un 401. |
 | `POST /api/autenticacion/salir` | Recibe `{}`, revoca la sesión y borra la cookie. |
 
-Todos los POST requieren JSON y la cabecera `X-Pamplona-Request: 1`. No se habilita CORS. Las contraseñas y los tokens de sesión no se guardan en claro; las sesiones vencen a las ocho horas. El esquema se aplica sin reemplazar usuarios ni amistades previas.
+Para usar o revocar una sesión se necesitan tanto la cookie como la cabecera `X-Pamplona-Session` con `prueba_sesion`. El navegador guarda la prueba solo en el almacenamiento del origen (incluido el puerto). Todos los POST requieren JSON y `X-Pamplona-Request: 1`; no se habilita CORS. SQLite solo guarda hashes de las contraseñas y del par de credenciales de sesión; las sesiones vencen a las ocho horas.
+
+La migración del esquema no reemplaza usuarios ni amistades previas. Si el esquema ya está actualizado, el arranque normal sin `--demo` solo comprueba su versión en modo de lectura.
 
 ## Verificar
 

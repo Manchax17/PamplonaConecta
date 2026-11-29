@@ -4,7 +4,7 @@
 :- use_module(library(http/http_error)).
 :- use_module(library(http/thread_httpd)).
 :- use_module(library(http/http_files)).
-:- use_module(base_datos, [aplicar_sql/3]).
+:- use_module(base_datos, [preparar_esquema/1]).
 :- use_module(autenticacion, [sembrar_cuentas_demo/1]).
 :- use_module(api, []).
 
@@ -24,7 +24,7 @@ main :-
     (   Args = [PuertoTexto, Archivo|Opciones], memberchk(Opciones, [[], ['--demo']]),
         catch(atom_number(PuertoTexto, Puerto), _, fail), integer(Puerto), between(1, 65535, Puerto)
     ->  absolute_file_name(Archivo, Base, [access(read)]),
-        aplicar_sql(Base, 'esquema.sql', []),
+        preparar_esquema(Base),
         ( Opciones == ['--demo'] -> sembrar_cuentas_demo(Base) ; true ),
         http_server(despachar(Base), [port('127.0.0.1':Puerto)]),
         format('Pamplona Conecta: http://127.0.0.1:~d/~n', [Puerto]),
