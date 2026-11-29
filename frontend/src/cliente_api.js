@@ -7,7 +7,7 @@ const comunidad = document.querySelector("#comunidad");
 const cuenta = document.querySelector("#cuenta-activa");
 const ingreso = document.querySelector("#form-ingreso");
 const registro = document.querySelector("#form-registro");
-const pestanas = [...document.querySelectorAll('[role="tab"]')];
+const pestanas = [...document.querySelectorAll('#autenticacion [role="tab"]')];
 const clavePruebaSesion = "pamplona_prueba_sesion";
 const leerPruebaSesion = () => localStorage.getItem(clavePruebaSesion);
 
@@ -66,14 +66,14 @@ addEventListener("storage", (evento) => {
   if (evento.storageArea === localStorage && (evento.key === clavePruebaSesion || evento.key === null)) revisarSesion();
 });
 
-function mostrarSesion(persona, prueba) {
+function mostrarSesion(persona, prueba, restriccion) {
   if (persona && prueba !== leerPruebaSesion()) return descartarSesion();
   pruebaActiva = persona ? prueba : null;
   usuario.textContent = persona?.nombre ?? "";
   autenticacion.hidden = Boolean(persona);
   cuenta.hidden = comunidad.hidden = !persona;
   // La cabecera usa la prueba de esta vista, incluso si cambia el almacenamiento.
-  return social.mostrarSesion(persona, (ruta, datos, signal) => api(ruta, datos, signal, prueba));
+  return social.mostrarSesion(persona, (ruta, datos, signal) => api(ruta, datos, signal, prueba), restriccion);
 }
 
 let ocupado = true;
@@ -98,7 +98,7 @@ ingreso.addEventListener("submit", (evento) => operar(evento, async () => {
   const datos = await api("autenticacion/ingreso", Object.fromEntries(new FormData(ingreso)));
   localStorage.setItem(clavePruebaSesion, datos.prueba_sesion);
   ingreso.reset();
-  await mostrarSesion(datos.usuario, datos.prueba_sesion);
+  await mostrarSesion(datos.usuario, datos.prueba_sesion, datos.aviso_restriccion);
 }));
 registro.addEventListener("submit", (evento) => operar(evento, async () => {
   const datos = Object.fromEntries(new FormData(registro));
@@ -149,7 +149,7 @@ if (location.pathname === "/recuperar" || location.pathname === "/restablecer") 
     const prueba = leerPruebaSesion();
     const datos = await api("autenticacion/sesion", undefined, undefined, prueba);
     estadoCuenta.textContent = "";
-    await mostrarSesion(datos.usuario, prueba);
+    await mostrarSesion(datos.usuario, prueba, datos.aviso_restriccion);
   } catch (error) {
     mostrarSesion(null);
     estadoCuenta.textContent = error.codigo === 401 ? "" : error.message;

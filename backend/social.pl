@@ -1,6 +1,6 @@
 :- module(social,
           [buscar_personas/4, leer_perfil/4, editar_perfil/4,
-           listar_solicitudes/3, enviar_solicitud/4, aceptar_solicitud/3]).
+           listar_solicitudes/3, enviar_solicitud/4, aceptar_solicitud/3, no_hay_persona/0]).
 
 :- use_module(base_datos, [leer_grafo/3, sqlite_consulta/5]).
 :- use_module(motor_logico, [amigo/3, amistades_visibles/4, amigos_de/4, amigos_en_comun/5]).

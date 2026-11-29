@@ -13,13 +13,13 @@ Runner: `cd pamplona-conecta && python3 -m unittest discover -s pruebas -v`; bro
 
 ## Tasks
 
-- **T1** S1–S2 — Establish verified baseline and start the feature branch. Inline; verified against application base `40b5f43`; local port fix committed with the tracking copy.
-- **T2** S1–S2 — Implement registration, sign-in, sign-out and genuine API-backed session UI; preserve the existing demo database. Inline foundation; in progress; commit pending. Risk: item 2 (credentials and sessions).
-- **T3** S1, S4 — Implement the local recovery form, simulated mail and one-use reset. Inline after T2 session contract; pending; commit pending. Risk: item 2 (password resets).
-- **T4** S1–S3 — Implement search, profile, requests, acceptance, private friends and UI explanations. Pending; commit pending. Risk: item 2 (profile visibility).
-- **T5** S1–S2, S5 — Implement reports, per-viewer hiding, restrictions and the warning UI. Pending; commit pending. Risk: item 2 (confidential reports).
-- **T6** S1–S2 — Implement conversations, inbox/SPAM tab, and the reference three-column layout. Pending; commit pending. Risk: item 2 (message access).
-- **T7** S1–S2, S6 — Add the separate SLD diagnostic; verify the whole demo across roles and screens. Pending; commit pending.
+- **T1** S1–S2 — Establish verified baseline and start the feature branch. Inline; done (`3200b33`; base `40b5f43`). Native assessment passive/not due.
+- **T2** S1–S2 — Implement registration, sign-in, sign-out and genuine API-backed session UI; preserve the existing demo database. Delegated (context backstop); functional checks pass (7), independent verifier unavailable (provider authentication). Slice `3cfff49` plus bounded correction `7aaa4f3` (670 authored lines before correction, 104 correction diff lines). Native: high/high_risk, approved and acknowledged, `review-bb038d1b4be3df27`. Risk: item 2 (credentials and sessions).
+- **T3** S1, S4 — Implement the local recovery form, simulated mail and one-use reset. Delegated (context backstop); functional checks pass (15), independent verifier capability unavailable. Slice `7bebe39` (+414 changed lines) and private mailbox correction `a6d09ae` (66 diff lines). Native: high/high_risk, approved and acknowledged, `review-137b142d5966b9b9`. Risk: item 2 (password resets).
+- **T4** S1–S3 — Implement search, profile, requests, acceptance, private friends and UI explanations. Delegated; 21 HTTP and six frontend tests pass. Commits `f195ea1` and `5bea9af`. Native: high/high_risk, `review-698e7b863dfcce41` pending recovery (`scope_changed`, added regression test path); human authorizes recovery, exact `actor` and `reason` needed before fresh provider confirmation. Independent verifier unavailable. Risk: item 2 (profile visibility).
+- **T5** S1–S2, S5 — Implement reports, per-viewer hiding, restrictions and the warning UI. Delegated; 23 HTTP + 10 frontend automated checks pass; Firefox moderation smoke passes. Snapshot `T5.patch` at `/tmp/gpcqcTDv/pamplona-social-zDmTwV/`, 440 authored lines; commit/native assessment wait for T4 recovery selector. Risk: item 2 (confidential reports).
+- **T6** S1–S2 — Implement conversations, inbox/SPAM tab, and the reference three-column layout. Delegated; 27 HTTP + 13 frontend automated checks pass; Firefox verifies compose, reply, reload, SPAM and reclassification after acceptance. Snapshot `T6.patch` (incremental over T5), 783 authored lines. Commit/native assessment wait for T4 recovery selector. Risk: item 2 (message access).
+- **T7** S1–S2, S6 — Add the separate SLD diagnostic; verify the whole demo across roles and screens. Delegated; 32 Python and 13 Node checks pass, including five CLI cases; Firefox also verifies the full reset link flow. Snapshot `T7.patch` (incremental over T6), 242 diff lines. Working tree only pending review recovery. The session's three incremental patches are in `/tmp/gpcqcTDv/pamplona-social-zDmTwV/`; HEAD and the real index stayed at `5bea9af`. No push.
 
 ## Log
 

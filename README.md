@@ -1,6 +1,6 @@
-# Pamplona Conecta: perfiles, amistades y recomendaciones
+# Pamplona Conecta: mensajes, perfiles y amistades
 
-Inicia sesión para buscar personas, ver perfiles y enviar solicitudes de amistad. SWI-Prolog sirve la página y la API en el mismo origen y guarda cuentas, sesiones y amistades en SQLite.
+Inicia sesión para enviar mensajes, buscar personas y confirmar amistades. SWI-Prolog sirve la página y la API en el mismo origen; SQLite conserva los mensajes, las cuentas y las conexiones.
 
 ## Probar la demo
 
@@ -22,6 +22,20 @@ En **Mi perfil** puedes editar tu biografía y dejar de mostrar tu lista de amig
 
 El servidor escucha solo en la máquina local. Si el puerto 8093 está ocupado, cambia el puerto en el comando y en la URL. No abras `index.html` directamente.
 
+## Enviar y leer mensajes
+
+1. Busca a alguien por su nombre. Abre **Ver perfil → Enviar mensaje** y escribe el primer mensaje.
+2. Vuelve a **Mis mensajes** para abrir la conversación desde **Mensajes** o **SPAM**. Puedes filtrar por contacto y usar **Ver mensajes anteriores** para ampliar el historial.
+3. Pulsa **Actualizar mensajes** para ver nuevos mensajes o cambios de bandeja. La demo no inserta conversaciones de ejemplo: envía un mensaje y entra con la cuenta destinataria para leerlo.
+
+Solo pasa a **SPAM** una conversación en la que recibiste al menos un mensaje de una cuenta restringida que no es tu amiga. Una conversación solo saliente o entre amigos permanece en **Mensajes**. El quinto reporte de una cuenta distinta puede mover un hilo a **SPAM**; aceptar la amistad lo devuelve a **Mensajes** sin tocar el historial. El aviso no revela quién reportó ni el contenido de los reportes.
+
+## Reportar u ocultar a una persona
+
+Abre **Ver perfil → Reportar usuario**, elige un motivo y, si quieres, escribe un comentario. Puedes reportar a cada persona una sola vez. Los reportes, sus motivos y los nombres de quienes reportan son confidenciales: la API no publica esos datos.
+
+**No deseo ver a esta persona** la quita solo de tus recomendaciones y no genera un reporte. Un reporte también quita a esa persona de tus recomendaciones. Con cinco reportes de cuentas distintas, el perfil deja de recomendarse a todos, pero sigue en la búsqueda y muestra un aviso sin cifras. La persona titular ve su recuento y el aviso al iniciar sesión o recargar. Esta versión no incluye apelaciones.
+
 ## Recuperar una contraseña en la demo
 
 1. Desde **Iniciar sesión**, abre **¿Olvidaste tu contraseña?** e ingresa el correo de tu cuenta de prueba. No se envía correo real.
@@ -37,20 +51,40 @@ Cada enlace vence tras 15 minutos y se usa una sola vez. Pedir otro enlace inval
 
 El buzón se crea con permisos `0600` (solo lectura y escritura para su propietario). Si ya existe y no es un archivo regular con esos permisos, el modo demo no arranca. Revisa la ruta del buzón: no debe ser un enlace simbólico.
 
+## Ver la resolución SLD en una terminal
+
+Para seguir la recomendación de Carlos (4) para María (1), crea una base de prueba aparte. No hace falta iniciar el servidor:
+
+```bash
+base="$(mktemp -d)/demo.sqlite"
+sqlite3 -bail "$base" < backend/demo.sql &&
+sqlite3 -bail "$base" < backend/esquema.sql &&
+swipl -q -s backend/diagnostico_sld.pl -- "$base" 1 4
+```
+
+La traza resuelve las cláusulas de `motor_logico:sugerencia/4` sobre el mismo grafo visible de la API. Muestra cláusulas, unificaciones, alternativas y fallos; en esta demo devuelve los puentes `2` y `3`. `member/2` y `dif/2` aparecen como primitivas; `SLDNF` marca la negación por fallo finito, separada de los pasos SLD positivos.
+
+El diagnóstico abre SQLite en modo de lectura y solo muestra IDs. No consulta cuentas, recuperaciones ni mensajes. Tampoco evalúa los filtros posteriores de moderación u ocultamiento: una prueba lógica no garantiza que se muestre la tarjeta. La interfaz conserva la explicación social de **Amigos en común**, no la traza técnica. El código de salida es `0` si termina (incluso sin recomendación), `2` si la ruta o los participantes son inválidos, `3` si se alcanza el límite de la traza y `1` si no puede leer el grafo o resolver la regla.
+
 ## Contrato de la API
 
 | Petición | Resultado |
 | --- | --- |
 | `POST /api/autenticacion/registro` | Recibe `nombre`, `programa`, `correo` y `clave`; devuelve `usuario_id` sin iniciar sesión. |
 | `POST /api/autenticacion/ingreso` | Recibe `correo` y `clave`; devuelve `usuario` y `prueba_sesion`, y crea una cookie de sesión HttpOnly y SameSite=Strict. |
-| `GET /api/autenticacion/sesion` | Devuelve el `usuario` de la sesión o un 401. |
+| `GET /api/autenticacion/sesion` | Devuelve el `usuario` de la sesión o un 401. Tanto esta ruta como `ingreso` incluyen `aviso_restriccion.total_reportes` solo si la cuenta autenticada está restringida. |
 | `GET /api/recomendaciones` | Devuelve `usuario` y `recomendaciones` con el detalle de amigos en común visibles. |
 | `GET /api/personas?q=…` | Devuelve hasta 25 `personas` distintas de quien consulta, por nombre o programa (1–120 caracteres). Cada resultado contiene solo `id`, `nombre` y `programa`. |
-| `GET /api/perfil?id=…` | Devuelve `perfil` con la biografía, el programa, los amigos visibles y el estado de la conexión. No incluye correo; la lista privada ajena se devuelve vacía. |
+| `GET /api/perfil?id=…` | Devuelve `perfil` con la biografía, el programa, los amigos visibles y el estado de la conexión. No incluye correo; la lista privada ajena se devuelve vacía. Solo los perfiles restringidos incluyen `restringido: true`. |
 | `POST /api/perfil/editar` | Recibe `biografia` (hasta 500 caracteres) y `amigos_publicos` (booleano). Solo modifica el perfil de la sesión. |
 | `GET /api/solicitudes` | Devuelve las `solicitudes` pendientes recibidas, con su `id` y un resumen del `remitente`. |
 | `POST /api/solicitudes/enviar` | Recibe `destinatario_id`. Devuelve 201 con `solicitud_id`, o 409 si ya hay amistad o una solicitud en cualquier sentido. |
 | `POST /api/solicitudes/aceptar` | Recibe `solicitud_id`. Solo el destinatario puede confirmar la amistad. Si no tiene esa solicitud pendiente, responde 404. |
+| `POST /api/reportes` | Recibe `destinatario_id`, `motivo` (`perfil_falso`, `spam`, `acoso` u `otro`) y, opcionalmente, `comentario` (hasta 500 caracteres). Responde 201 o 409 por duplicado; no permite autorreportes. |
+| `POST /api/ocultamientos` | Recibe `destinatario_id`. Responde 200 incluso si ya estaba oculto para la cuenta de la sesión. No añade reportes. |
+| `GET /api/mensajes` | Devuelve `conversaciones` con la persona, el último texto y la `bandeja` (`principal` o `spam`), y `total_spam` (número de hilos, no de mensajes). No admite parámetros. |
+| `GET /api/mensajes/hilo?id=…[&antes=…]` | Devuelve hasta 50 `mensajes` del hilo propio con esa persona, en orden cronológico, con `propio` y `enviado_en` (segundos Unix), la `persona`, la `bandeja` y `hay_anteriores`. Usa el ID del primer mensaje como cursor para pedir la página anterior. |
+| `POST /api/mensajes/enviar` | Recibe solo `destinatario_id` y `texto` (1–1000 caracteres, no solo espacios). Devuelve 201 con `mensaje_id`; un destinatario que no existe da 404 y no se permiten mensajes a uno mismo. |
 | `POST /api/autenticacion/salir` | Recibe `{}`, revoca la sesión y borra la cookie. |
 | `POST /api/autenticacion/recuperar` | En modo demo recibe `correo` y responde 202 con el mismo `mensaje` para direcciones válidas registradas o no. No devuelve el enlace. |
 | `POST /api/autenticacion/restablecer` | En modo demo recibe `token` y `clave`; devuelve `mensaje` al cambiarla o un 400 si el enlace o la clave son inválidos. |
@@ -59,7 +93,7 @@ Las dos operaciones de recuperación responden 503 sin `--demo`. Las rutas socia
 
 Para usar o revocar una sesión se necesitan tanto la cookie como la cabecera `X-Pamplona-Session` con `prueba_sesion`. El navegador guarda la prueba solo en el almacenamiento del origen (incluido el puerto). Todos los POST requieren JSON y `X-Pamplona-Request: 1`; no se habilita CORS. SQLite solo guarda hashes de las contraseñas y del par de credenciales de sesión; las sesiones vencen a las ocho horas.
 
-La migración aditiva al esquema v3 no reemplaza usuarios ni amistades previas. Sin un ajuste explícito, la lista de amigos es pública para las personas con sesión iniciada. Si el esquema ya está actualizado, el arranque normal sin `--demo` solo comprueba su versión en modo de lectura.
+La migración aditiva al esquema v5 crea la tabla de mensajes y conserva los datos de las versiones anteriores, incluida v4. Sin un ajuste explícito, la lista de amigos es pública para las personas con sesión iniciada. Si el esquema ya está actualizado, el arranque normal sin `--demo` solo comprueba su versión en modo de lectura.
 
 ## Verificar
 
@@ -67,6 +101,9 @@ La migración aditiva al esquema v3 no reemplaza usuarios ni amistades previas. 
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s pruebas -v
 node --check frontend/src/cliente_api.js
 node --check frontend/src/social.js
+node --check frontend/src/moderacion.js
+node --check frontend/src/mensajes.js
+node --test --test-reporter=dot pruebas/probar_*.mjs
 ```
 
-Las pruebas levantan SWI-Prolog con SQLite temporal y verifican cuentas, recuperación local, privacidad y aceptación de solicitudes sin reiniciar el servidor. El detalle de amigos en común es una explicación social, no un árbol SLD.
+Las pruebas levantan SWI-Prolog con SQLite temporal y verifican cuentas, recuperación local, solicitudes, privacidad y reclasificación de mensajes. También ejecutan el diagnóstico por terminal. Las pruebas de DOM cubren las pestañas y los cambios de sesión durante consultas y envíos.

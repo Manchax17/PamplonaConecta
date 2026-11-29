@@ -34,7 +34,10 @@ h2 + p { margin: 0.25rem 0 0.85rem; color: #485670; }
 dialog { width: min(26rem, 90vw); box-sizing: border-box; border: 1px solid #dce2ec; border-radius: 0.75rem; }
 dialog::backdrop { background: #17274499; }
 .biografia { white-space: pre-wrap; overflow-wrap: anywhere; }
-form .opcion-privacidad { display: flex; align-items: center; }
+form .opcion-privacidad, #dialogo-reporte fieldset label { display: flex; align-items: center; }
+#dialogo-reporte fieldset { display: grid; gap: 0.5rem; border: 1px solid #dce2ec; }
+#dialogo-reporte form { max-width: none; }
+#ver-aviso { margin-block-end: 1rem; }
 
 #estado-cuenta:empty { display: none; }
 #cuenta-activa button { margin-inline-start: 0.5rem; }
@@ -51,7 +54,7 @@ button {
 button[aria-selected="true"], button[type="submit"] { background: #9f2537; color: white; }
 form { display: grid; gap: 0.75rem; max-width: 24rem; }
 form label { display: grid; gap: 0.25rem; }
-form :is(input:not([type="checkbox"]), textarea) { min-width: 0; padding: 0.4rem; border: 1px solid #657694; border-radius: 0.4rem; }
+form :is(input:not([type="checkbox"], [type="radio"]), textarea) { min-width: 0; padding: 0.4rem; border: 1px solid #657694; border-radius: 0.4rem; }
 form button { justify-self: start; }
 a { color: #9f2537; }
 .tarjeta-recuperacion {
@@ -67,3 +70,38 @@ a { color: #9f2537; }
 }
 .tarjeta-recuperacion form { max-width: none; text-align: start; }
 .tarjeta-recuperacion form button { justify-self: stretch; }
+
+#form-mensaje[hidden] { display: none; }
+main:has(#comunidad:not([hidden])) { max-width: 90rem; margin-block: 1rem; }
+body:has(#comunidad:not([hidden])) .cabecera { padding-inline: max(1rem, calc((100% - 90rem) / 2)); }
+.bandeja-columnas { display: grid; grid-template-columns: minmax(14rem, 1fr) minmax(0, 2fr) minmax(15rem, 1.2fr); gap: 1rem; align-items: start; }
+.bandeja-panel { min-width: 0; padding: 1rem; border: 1px solid #dce2ec; border-radius: 0.75rem; background: white; }
+.bandeja-panel .pestanas { margin-block: 0 1rem; }
+#panel-bandeja { display: grid; gap: 0.5rem; }
+#filtro-mensajes { box-sizing: border-box; width: 100%; padding: 0.4rem; }
+#total-spam { font-weight: 700; }
+#lista-mensajes, #historial-mensajes { list-style: none; padding: 0; margin: 0; }
+#lista-mensajes button { width: 100%; text-align: start; color: inherit; border-color: #dce2ec; }
+#lista-mensajes button[aria-current="true"] { border-inline-start: 0.3rem solid #9f2537; background: #f9edf0; }
+#lista-mensajes span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#lista-mensajes li + li { margin-block-start: 0.4rem; }
+.encabezado-conversacion { display: flex; justify-content: space-between; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
+.encabezado-conversacion h1 { font-size: 1.45rem; }
+#aviso-spam { padding: 0.75rem; border-inline-start: 0.25rem solid #9f2537; color: #811329; background: #f9edf0; }
+#historial-mensajes { display: grid; gap: 0.75rem; padding-block: 1rem; }
+#historial-mensajes li { justify-self: start; max-width: 85%; min-width: 0; }
+#historial-mensajes .propio { justify-self: end; text-align: end; }
+#historial-mensajes p { margin: 0; padding: 0.5rem 0.8rem; border-radius: 0.65rem; background: #eef0f4; text-align: start; white-space: pre-wrap; overflow-wrap: anywhere; }
+#historial-mensajes .propio p { color: white; background: #9f2537; }
+#historial-mensajes time { color: #485670; font-size: 0.8rem; }
+#form-mensaje { grid-template-columns: minmax(0, 1fr) auto; max-width: none; align-items: end; }
+#form-mensaje button:disabled { opacity: 0.7; cursor: wait; }
+.bandeja-panel :is(h1, h2, strong, li) { overflow-wrap: anywhere; }
+@media (max-width: 60rem) {
+  .bandeja-columnas { grid-template-columns: minmax(13rem, 1fr) minmax(0, 2fr); }
+  .bandeja-columnas aside { grid-column: 1 / -1; }
+}
+@media (max-width: 38rem) {
+  .bandeja-columnas { grid-template-columns: minmax(0, 1fr); }
+  #form-mensaje { grid-template-columns: minmax(0, 1fr); }
+}

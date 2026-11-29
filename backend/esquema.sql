@@ -50,5 +50,35 @@ CREATE UNIQUE INDEX IF NOT EXISTS solicitudes_por_par
     ON solicitudes (min(remitente_id, destinatario_id), max(remitente_id, destinatario_id));
 CREATE INDEX IF NOT EXISTS solicitudes_entrada ON solicitudes (destinatario_id, id);
 
-PRAGMA user_version = 3;
+CREATE TABLE IF NOT EXISTS reportes (
+    actor_id INTEGER NOT NULL REFERENCES cuentas (usuario_id) ON DELETE CASCADE,
+    destinatario_id INTEGER NOT NULL REFERENCES usuarios (id) ON DELETE CASCADE,
+    motivo TEXT NOT NULL CHECK (motivo IN ('perfil_falso', 'spam', 'acoso', 'otro')),
+    comentario TEXT NOT NULL CHECK (length(comentario) <= 500),
+    PRIMARY KEY (actor_id, destinatario_id),
+    CHECK (actor_id <> destinatario_id)
+);
+
+CREATE INDEX IF NOT EXISTS reportes_destino ON reportes (destinatario_id, actor_id);
+
+CREATE TABLE IF NOT EXISTS ocultamientos (
+    actor_id INTEGER NOT NULL REFERENCES cuentas (usuario_id) ON DELETE CASCADE,
+    destinatario_id INTEGER NOT NULL REFERENCES usuarios (id) ON DELETE CASCADE,
+    PRIMARY KEY (actor_id, destinatario_id),
+    CHECK (actor_id <> destinatario_id)
+);
+
+CREATE TABLE IF NOT EXISTS mensajes_directos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    remitente_id INTEGER NOT NULL REFERENCES usuarios (id) ON DELETE CASCADE,
+    destinatario_id INTEGER NOT NULL REFERENCES usuarios (id) ON DELETE CASCADE,
+    texto TEXT NOT NULL CHECK (length(texto) BETWEEN 1 AND 1000),
+    enviado_en INTEGER NOT NULL DEFAULT (unixepoch()),
+    CHECK (remitente_id <> destinatario_id)
+);
+
+CREATE INDEX IF NOT EXISTS mensajes_salida ON mensajes_directos (remitente_id, destinatario_id, id);
+CREATE INDEX IF NOT EXISTS mensajes_entrada ON mensajes_directos (destinatario_id, remitente_id, id);
+
+PRAGMA user_version = 5;
 COMMIT;

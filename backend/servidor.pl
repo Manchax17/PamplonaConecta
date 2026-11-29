@@ -21,6 +21,8 @@
 :- http_handler(root('estilos.css'), http_reply_file(pamplona_frontend('estilos.css'), []), [method(get)]).
 :- http_handler(root('src/cliente_api.js'), http_reply_file(pamplona_frontend('src/cliente_api.js'), []), [method(get)]).
 :- http_handler(root('src/social.js'), http_reply_file(pamplona_frontend('src/social.js'), []), [method(get)]).
+:- http_handler(root('src/moderacion.js'), http_reply_file(pamplona_frontend('src/moderacion.js'), []), [method(get)]).
+:- http_handler(root('src/mensajes.js'), http_reply_file(pamplona_frontend('src/mensajes.js'), []), [method(get)]).
 :- initialization(main, main).
 
 servir_pagina(Peticion) :-

@@ -8,6 +8,8 @@
 :- use_module(base_datos, [leer_grafo/3]).
 :- use_module(motor_logico, [recomendar/4]).
 :- use_module(social).
+:- use_module(moderacion).
+:- use_module(mensajes).
 
 :- http_handler(root('api/autenticacion/registro'), responder(registro), [method(post)]).
 :- http_handler(root('api/autenticacion/ingreso'), responder(ingreso), [method(post)]).
@@ -22,6 +24,11 @@
 :- http_handler(root('api/solicitudes'), responder(solicitudes), [method(get)]).
 :- http_handler(root('api/solicitudes/enviar'), responder(enviar_solicitud), [method(post)]).
 :- http_handler(root('api/solicitudes/aceptar'), responder(aceptar_solicitud), [method(post)]).
+:- http_handler(root('api/reportes'), responder(reportar), [method(post)]).
+:- http_handler(root('api/ocultamientos'), responder(ocultar), [method(post)]).
+:- http_handler(root('api/mensajes'), responder(bandeja), [method(get)]).
+:- http_handler(root('api/mensajes/hilo'), responder(hilo), [method(get)]).
+:- http_handler(root('api/mensajes/enviar'), responder(enviar_mensaje), [method(post)]).
 
 responder(Accion, Peticion) :-
     format('Cache-Control: no-store~n'),
@@ -46,11 +53,13 @@ respuesta(ingreso, Base, Peticion) :-
     datos_json(Peticion, Datos),
     token_peticion(Peticion, Anterior),
     iniciar_sesion(Base, Datos, Anterior, Usuario, partes(Cookie, Prueba), Duracion),
+    aviso_del_titular(Base, Usuario.id, _{usuario:Usuario, prueba_sesion:Prueba}, Cuerpo),
     cookie_sesion(Cookie, Duracion),
-    reply_json_dict(_{usuario:Usuario, prueba_sesion:Prueba}).
+    reply_json_dict(Cuerpo).
 respuesta(sesion, Base, Peticion) :-
     requiere_sesion(Base, Peticion, Usuario),
-    reply_json_dict(_{usuario:Usuario}).
+    aviso_del_titular(Base, Usuario.id, _{usuario:Usuario}, Cuerpo),
+    reply_json_dict(Cuerpo).
 respuesta(salir, Base, Peticion) :-
     datos_json(Peticion, _),
     token_peticion(Peticion, Token),
@@ -71,7 +80,8 @@ respuesta(restablecer, Base, Peticion) :-
 respuesta(recomendaciones, Base, Peticion) :-
     requiere_sesion(Base, Peticion, Usuario),
     leer_grafo(Base, Usuarios, Amistades),
-    recomendar(Usuario.id, Usuarios, Amistades, Lista),
+    recomendar(Usuario.id, Usuarios, Amistades, Candidatos),
+    filtrar_recomendaciones(Base, Usuario.id, Candidatos, Lista),
     reply_json_dict(_{usuario:Usuario, recomendaciones:Lista}).
 respuesta(personas, Base, Peticion) :-
     requiere_sesion(Base, Peticion, Usuario),
@@ -82,7 +92,9 @@ respuesta(personas, Base, Peticion) :-
 respuesta(perfil, Base, Peticion) :-
     requiere_sesion(Base, Peticion, Usuario),
     datos_validos((parametro_url(Peticion, id, Texto), number_string(Id, Texto), id_valido(Id))),
-    leer_perfil(Base, Usuario.id, Id, Perfil),
+    leer_perfil(Base, Usuario.id, Id, Datos),
+    cantidad_reportes(Base, Id, Total),
+    ( restringido(Total) -> Perfil = Datos.put(restringido, true) ; Perfil = Datos ),
     reply_json_dict(_{perfil:Perfil}).
 respuesta(editar_perfil, Base, Peticion) :-
     requiere_sesion(Base, Peticion, Usuario),
@@ -106,6 +118,65 @@ respuesta(aceptar_solicitud, Base, Peticion) :-
     id_json(Peticion, solicitud_id, Id),
     aceptar_solicitud(Base, Usuario.id, Id),
     reply_json_dict(_{estado:ok}).
+
+respuesta(reportar, Base, Peticion) :-
+    requiere_sesion(Base, Peticion, Usuario),
+    datos_json(Peticion, Datos),
+    datos_validos(datos_reporte(Datos, Id, Motivo, Comentario)),
+    registrar_reporte(Base, Usuario.id, Id, Motivo, Comentario),
+    reply_json_dict(_{estado:ok}, [status(201)]).
+respuesta(ocultar, Base, Peticion) :-
+    requiere_sesion(Base, Peticion, Usuario),
+    id_json(Peticion, destinatario_id, Id),
+    ocultar_persona(Base, Usuario.id, Id),
+    reply_json_dict(_{estado:ok}).
+
+respuesta(bandeja, Base, Peticion) :-
+    requiere_sesion(Base, Peticion, Usuario),
+    datos_validos(\+ memberchk(search(_), Peticion)),
+    listar_conversaciones(Base, Usuario.id, Conversaciones, Total),
+    reply_json_dict(_{conversaciones:Conversaciones, total_spam:Total}).
+respuesta(hilo, Base, Peticion) :-
+    requiere_sesion(Base, Peticion, Usuario),
+    datos_validos(parametros_hilo(Peticion, Id, Antes)),
+    leer_hilo(Base, Usuario.id, Id, Antes, Hilo),
+    reply_json_dict(Hilo).
+respuesta(enviar_mensaje, Base, Peticion) :-
+    requiere_sesion(Base, Peticion, Usuario),
+    datos_validos(\+ memberchk(search(_), Peticion)),
+    datos_json(Peticion, Datos),
+    datos_validos((dict_pairs(Datos, _, [destinatario_id-Id, texto-Texto]), id_valido(Id),
+                   string(Texto), string_length(Texto, Largo), between(1, 1000, Largo),
+                   \+ sub_string(Texto, _, 1, _, "\u0000"),
+                   normalize_space(string(NoVacio), Texto), NoVacio \== "")),
+    guardar_mensaje(Base, Usuario.id, Id, Texto, Mensaje),
+    reply_json_dict(_{mensaje_id:Mensaje}, [status(201)]).
+
+parametros_hilo(Peticion, Id, Antes) :-
+    memberchk(search(Parametros), Peticion),
+    select(id=Valor, Parametros, Resto), id_url(Valor, Id),
+    ( Resto == [] -> Antes = 0 ; Resto = [antes=Cursor], id_url(Cursor, Antes) ).
+
+id_url(Valor, Id) :-
+    atom(Valor), atom_length(Valor, Largo), between(1, 19, Largo),
+    atom_codes(Valor, Digitos), maplist(between(48, 57), Digitos),
+    atom_number(Valor, Id), id_valido(Id).
+
+datos_reporte(Datos, Id, Motivo, Comentario) :-
+    dict_pairs(Datos, _, Pares),
+    (   Pares = [destinatario_id-Id, motivo-Motivo] -> Comentario = ""
+    ;   Pares = [comentario-Comentario, destinatario_id-Id, motivo-Motivo]
+    ),
+    id_valido(Id), memberchk(Motivo, ["perfil_falso", "spam", "acoso", "otro"]),
+    string(Comentario), string_length(Comentario, Largo), Largo =< 500,
+    \+ sub_string(Comentario, _, 1, _, "\u0000").
+
+aviso_del_titular(Base, Id, Datos, Cuerpo) :-
+    cantidad_reportes(Base, Id, Total),
+    (   restringido(Total)
+    ->  Cuerpo = Datos.put(aviso_restriccion, _{total_reportes:Total})
+    ;   Cuerpo = Datos
+    ).
 
 parametro_url(Peticion, Campo, Texto) :-
     memberchk(search([Campo=Valor]), Peticion),

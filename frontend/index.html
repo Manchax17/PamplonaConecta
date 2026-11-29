@@ -12,6 +12,7 @@
     <strong>Pamplona Conecta</strong>
     <div id="cuenta-activa" hidden>
       <span id="usuario"></span>
+      <a href="#bandeja">Mis mensajes</a>
       <button id="mi-perfil" type="button">Mi perfil</button>
       <button id="salir" type="button">Cerrar sesión</button>
     </div>
@@ -75,22 +76,52 @@
     </section>
 
     <section id="comunidad" hidden>
-      <p class="etiqueta">Comunidad académica</p>
-      <h1>Personas que quizás conozcas</h1>
-      <p class="introduccion">Descubre a otras personas a través de tus amigos en común.</p>
-      <form id="form-personas">
-        <label>Buscar por nombre o programa <input name="q" type="search" maxlength="120" required></label>
-        <button type="submit">Buscar personas</button>
-      </form>
-      <p id="estado-busqueda" role="status"></p>
-      <ul id="personas" class="lista-social" aria-label="Resultados de búsqueda"></ul>
+      <button id="ver-aviso" type="button" hidden>Tu cuenta tiene restricciones activas. Lee el aviso.</button>
+      <div class="bandeja-columnas">
+        <section id="bandeja" class="bandeja-panel" aria-label="Mi bandeja">
+          <div class="pestanas" role="tablist" aria-label="Bandejas de mensajes">
+            <button id="tab-mensajes" type="button" role="tab" aria-selected="true" aria-controls="panel-bandeja">Mensajes</button>
+            <button id="tab-spam" type="button" role="tab" aria-selected="false" aria-controls="panel-bandeja" tabindex="-1">SPAM <span id="total-spam">0</span></button>
+          </div>
+          <div id="panel-bandeja" role="tabpanel" aria-labelledby="tab-mensajes">
+            <label for="filtro-mensajes">Filtrar por contacto</label>
+            <input id="filtro-mensajes" type="search" maxlength="120">
+            <button id="actualizar-mensajes" type="button">Actualizar mensajes</button>
+            <p id="estado-bandeja" role="status"></p>
+            <ul id="lista-mensajes" aria-label="Conversaciones"></ul>
+          </div>
+        </section>
 
-      <p id="estado" role="status"></p>
-      <ul id="recomendaciones" class="lista-social" aria-label="Recomendaciones"></ul>
+        <section class="bandeja-panel" aria-labelledby="nombre-conversacion">
+          <div class="encabezado-conversacion">
+            <h1 id="nombre-conversacion" tabindex="-1">Conversación</h1>
+            <button id="perfil-mensaje" type="button" hidden>Ver perfil</button>
+          </div>
+          <p id="aviso-spam" hidden>Recibiste mensajes de una cuenta restringida que no es tu amiga. La conversación está en SPAM. Responde con precaución.</p>
+          <p id="estado-hilo" role="status"></p>
+          <button id="mensajes-anteriores" type="button" hidden>Ver mensajes anteriores</button>
+          <ol id="historial-mensajes" aria-label="Historial de mensajes"></ol>
+          <form id="form-mensaje" hidden>
+            <label>Escribe un mensaje <textarea name="texto" rows="2" maxlength="1000" required></textarea></label>
+            <button type="submit">Enviar mensaje</button>
+          </form>
+        </section>
 
-      <h2>Solicitudes recibidas</h2>
-      <p id="estado-solicitudes" role="status"></p>
-      <ul id="solicitudes" class="lista-social" aria-label="Solicitudes recibidas"></ul>
+        <aside class="bandeja-panel" aria-label="Personas y conexiones">
+          <h2>Personas que quizás conozcas</h2>
+          <p id="estado" role="status"></p>
+          <ul id="recomendaciones" class="lista-social" aria-label="Recomendaciones"></ul>
+          <form id="form-personas">
+            <label>Buscar por nombre o programa <input name="q" type="search" maxlength="120" required></label>
+            <button type="submit">Buscar personas</button>
+          </form>
+          <p id="estado-busqueda" role="status"></p>
+          <ul id="personas" class="lista-social" aria-label="Resultados de búsqueda"></ul>
+          <h2>Solicitudes recibidas</h2>
+          <p id="estado-solicitudes" role="status"></p>
+          <ul id="solicitudes" class="lista-social" aria-label="Solicitudes recibidas"></ul>
+        </aside>
+      </div>
 
       <dialog id="dialogo-perfil" aria-labelledby="titulo-perfil">
         <h2 id="titulo-perfil">Perfil</h2>
@@ -101,6 +132,34 @@
         <h2 id="titulo-amigos">Amigos en común</h2>
         <div id="contenido-amigos"></div>
         <form method="dialog"><button>Cerrar</button></form>
+      </dialog>
+      <dialog id="dialogo-reporte" aria-labelledby="titulo-reporte">
+        <h2 id="titulo-reporte">Reportar Usuario</h2>
+        <p>El reporte es confidencial. Si solo quieres dejar de ver a esta persona en tus recomendaciones, ocúltala sin reportarla.</p>
+        <div></div>
+      </dialog>
+      <template id="formato-reporte">
+        <form>
+          <fieldset>
+            <legend>Motivo del reporte</legend>
+            <label><input type="radio" name="motivo" value="perfil_falso" required> Perfil falso</label>
+            <label><input type="radio" name="motivo" value="spam"> Spam o contenido no deseado</label>
+            <label><input type="radio" name="motivo" value="acoso"> Acoso o comportamiento dañino</label>
+            <label><input type="radio" name="motivo" value="ocultar"> No deseo ver a esta persona</label>
+            <label><input type="radio" name="motivo" value="otro"> Otro motivo</label>
+          </fieldset>
+          <label>Comentario adicional (opcional) <textarea name="comentario" rows="3" maxlength="500"></textarea></label>
+          <div class="acciones-sociales">
+            <button type="button" data-cancelar>Cancelar</button>
+            <button type="submit">Enviar reporte</button>
+          </div>
+        </form>
+      </template>
+      <dialog id="dialogo-aviso" aria-labelledby="titulo-aviso">
+        <h2 id="titulo-aviso">Aviso importante sobre tu cuenta</h2>
+        <p id="detalle-aviso"></p>
+        <p>Tu perfil no aparecerá en las recomendaciones. Quien lo abra desde la búsqueda verá un aviso de restricción.</p>
+        <form method="dialog"><button>Entendido</button></form>
       </dialog>
       <template id="editor-perfil">
         <form>

@@ -1,3 +1,6 @@
+import {crearMensajes} from "./mensajes.js";
+import {crearModeracion} from "./moderacion.js";
+
 const porId = (id) => document.getElementById(id);
 
 function elemento(etiqueta, texto = "") {
@@ -120,8 +123,10 @@ export function crearComunidad(sesionCaducada, revisarSesion) {
   }
 
   function verPerfil(id) {
+    const contexto = sesion;
     abrir(dialogoPerfil, id, (contenido, perfil, estado) => {
       contenido.append(elemento("h3", perfil.nombre), elemento("p", perfil.programa));
+      if (perfil.restringido) contenido.append(aviso("Esta cuenta tiene restricciones activas."));
       if (perfil.conexion === "propia") {
         editar(contenido, perfil, estado);
       } else {
@@ -133,7 +138,17 @@ export function crearComunidad(sesionCaducada, revisarSesion) {
         perfil.amigos_publicos || perfil.conexion === "propia" ? "Aún sin amigos visibles." : "Lista de amigos privada."));
       if (perfil.conexion !== "propia") {
         contenido.append(elemento("h4", totalAmigos(perfil.total_amigos_en_comun)),
-          nombres(perfil.amigos_en_comun, "No hay amigos en común visibles."));
+          nombres(perfil.amigos_en_comun, "No hay amigos en común visibles."),
+          boton("Reportar usuario", () => {
+            revisarSesion();
+            if (contexto === sesion && dialogoPerfil.open && estado.isConnected) moderacion.abrir(perfil, contexto, estado);
+          }),
+          boton("Enviar mensaje", () => {
+            revisarSesion();
+            if (contexto !== sesion || !dialogoPerfil.open || !estado.isConnected) return;
+            dialogoPerfil.close();
+            mensajes.abrir(perfil, contexto);
+          }));
       }
       const estados = {amistad: "Ya son amigos.", enviada: "Solicitud enviada.", recibida: "Tienes una solicitud de esta persona."};
       if (perfil.conexion === "ninguna") {
@@ -168,13 +183,15 @@ export function crearComunidad(sesionCaducada, revisarSesion) {
     acciones.append(boton("Ver perfil", () => verPerfil(remitente.id)),
       boton("Aceptar", (control) => operar(secciones[2][1], async (consultar) => {
         await consultar("solicitudes/aceptar", {solicitud_id: id});
-        await Promise.all([solicitudes(), recomendaciones()]);
+        await Promise.all([solicitudes(), recomendaciones(), mensajes.actualizar()]);
       }, control)));
     item.append(elemento("p", remitente.nombre), acciones);
     return item;
   }
 
   const recomendaciones = () => cargarLista(1, "recomendaciones", "recomendaciones", tarjeta, "No hay recomendaciones por ahora.");
+  const mensajes = crearMensajes(operar, verPerfil);
+  const moderacion = crearModeracion(operar, () => Promise.all([recomendaciones(), mensajes.actualizar()]));
   const solicitudes = () => cargarLista(2, "solicitudes", "solicitudes", solicitud, "No tienes solicitudes pendientes.");
   buscador.addEventListener("submit", (evento) => {
     evento.preventDefault();
@@ -185,7 +202,7 @@ export function crearComunidad(sesionCaducada, revisarSesion) {
   let yo;
   miPerfil.addEventListener("click", () => verPerfil(yo));
 
-  function mostrarSesion(persona, api) {
+  function mostrarSesion(persona, api, restriccion) {
     sesion?.controlador.abort();
     sesion = persona ? {controlador: new AbortController(), api} : null;
     yo = persona?.id;
@@ -199,7 +216,9 @@ export function crearComunidad(sesionCaducada, revisarSesion) {
       dialogo.close();
       dialogo.querySelector("div").replaceChildren();
     }
-    if (persona) return Promise.all([recomendaciones(), solicitudes()]);
+    moderacion.mostrarSesion(restriccion);
+    const bandeja = mensajes.mostrarSesion(sesion);
+    if (persona) return Promise.all([recomendaciones(), solicitudes(), bandeja]);
   }
   return {mostrarSesion};
 }

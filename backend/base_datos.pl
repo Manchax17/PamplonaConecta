@@ -23,8 +23,8 @@ leer_grafo(Archivo, Usuarios, Amistades) :-
 preparar_esquema(Archivo) :-
     sqlite_consulta(Archivo, lectura, "PRAGMA user_version;", [], [Fila]),
     Version = Fila.user_version,
-    (   Version == 3 -> true
-    ;   memberchk(Version, [0, 1, 2]) -> aplicar_sql(Archivo, 'esquema.sql', [])
+    (   Version == 5 -> true
+    ;   memberchk(Version, [0, 1, 2, 3, 4]) -> aplicar_sql(Archivo, 'esquema.sql', [])
     ;   throw(error(domain_error(version_esquema, Version), _))
     ).
 

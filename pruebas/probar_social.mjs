@@ -21,8 +21,9 @@ class Nodo {
 }
 
 let paginas = 0;
-async function pagina({fallar = false, prueba = "prueba-1"} = {}) {
-  const nodos = new Nodo(), ventana = new Nodo(), cambios = [], peticiones = [];
+async function pagina({fallar = false, prueba = "prueba-1", visitante = false, restringido = false} = {}) {
+  const nodos = new Nodo(), ventana = new Nodo(), cambios = [], peticiones = [], moderacion = [];
+  const aviso = restringido ? {aviso_restriccion: {total_reportes: 5}} : {};
   const clave = "pamplona_prueba_sesion";
   const id = (nombre) => nodos.querySelector(nombre);
   const perfil = id("dialogo-perfil"), contenido = perfil.querySelector("div");
@@ -35,29 +36,39 @@ async function pagina({fallar = false, prueba = "prueba-1"} = {}) {
       getElementById: id, createElement: () => new Nodo(),
     }});
   id("form-personas").elements = {q: {value: "  Cuenta  "}};
+  id("form-mensaje").elements = {texto: {value: ""}};
   id("form-ingreso")[Symbol.iterator] = function* () {};
   id("editor-perfil").content = {firstElementChild: new Nodo()};
+  id("formato-reporte").content = {firstElementChild: {cloneNode() {
+    return Object.assign(new Nodo(), {elements: {motivo: {value: "spam"}, comentario: {value: "Borrador privado"}}});
+  }}};
   globalThis.fetch = async (url, {headers, body}) => {
     const ruta = url.slice(5), cabecera = headers["X-Pamplona-Session"];
     peticiones.push([ruta, cabecera]);
     origen.antesDeEnviar(ruta);
     const autorizado = cabecera === `prueba-${origen.cookie}`;
     let estado = 200, datos = {};
-    if (ruta === "autenticacion/ingreso") datos = {usuario: persona(origen.cookie), prueba_sesion: `prueba-${origen.cookie}`};
+    if (ruta === "autenticacion/ingreso") datos = {usuario: persona(origen.cookie), prueba_sesion: `prueba-${origen.cookie}`, ...aviso};
     else if (ruta === "autenticacion/salir") origen.cookie = 0;
     else if (!autorizado) { estado = 401; datos = {error: "Inicia sesión para continuar."}; }
-    else if (ruta === "autenticacion/sesion") datos = {usuario: persona(origen.cookie)};
+    else if (ruta === "autenticacion/sesion") datos = {usuario: persona(origen.cookie), ...aviso};
     else if (ruta === "recomendaciones" && fallar) { estado = 500; datos = {error: "Error de recomendaciones."}; }
-    else if (ruta === "recomendaciones") datos = {recomendaciones: []};
+    else if (ruta === "recomendaciones") datos = {recomendaciones: visitante && !moderacion.length ? [persona(4)] : []};
     else if (ruta === "solicitudes") datos = {solicitudes: []};
-    else if (ruta.startsWith("personas?")) datos = {personas: []};
-    else if (ruta.startsWith("perfil?")) datos = {perfil: {...persona(origen.cookie), conexion: "propia", amigos: [], amigos_publicos: true}};
-    else if (ruta === "perfil/editar") cambios.push([origen.cookie, JSON.parse(body)]);
+    else if (ruta === "mensajes") datos = {conversaciones: [], total_spam: 0};
+    else if (ruta.startsWith("personas?")) datos = {personas: visitante ? [persona(4)] : []};
+    else if (ruta.startsWith("mensajes/hilo?")) datos = {persona: persona(4), bandeja: "principal", mensajes: []};
+    else if (ruta.startsWith("perfil?")) {
+      const ajeno = ruta === "perfil?id=4";
+      datos = {perfil: {...persona(ajeno ? 4 : origen.cookie), conexion: ajeno ? "ninguna" : "propia",
+        amigos: [], amigos_en_comun: [], amigos_publicos: true, restringido: ajeno && restringido}};
+    } else if (ruta === "perfil/editar") cambios.push([origen.cookie, JSON.parse(body)]);
+    else if (ruta === "reportes" || ruta === "ocultamientos") moderacion.push([ruta, JSON.parse(body)]);
     await origen.antesDeResponder(ruta);
     return {ok: estado === 200, status: estado, json: async () => datos};
   };
   await import(`${process.env.CLIENTE_SOCIAL ?? new URL("../frontend/src/cliente_api.js", import.meta.url)}?${++paginas}`);
-  return {id, perfil, contenido, cambios, peticiones, origen,
+  return {id, perfil, contenido, cambios, peticiones, origen, moderacion,
     rotar() { origen.cookie = 2; storage.setItem(clave, "prueba-2"); },
     notificar() { ventana.emitir("storage", {key: clave, storageArea: storage}); }};
 }
@@ -119,4 +130,74 @@ test("flujos existentes: abrir, buscar, guardar, salir e ingresar", async () => 
   p.origen.cookie = 2;
   await p.id("form-ingreso").emitir("submit", {currentTarget: p.id("form-ingreso")});
   assert.equal(p.id("usuario").textContent, "Cuenta 2");
+});
+
+async function abrirPerfilAjeno(p) {
+  const tarjeta = p.id("recomendaciones").hijos[0];
+  tarjeta.hijos.at(-1).hijos[0].emitir("click");
+  await avanzar();
+}
+
+test("desde la búsqueda se abre el primer hilo y un borrador obsoleto no se envía", async () => {
+  const p = await pagina({visitante: true});
+  p.id("form-personas").emitir("submit");
+  await avanzar();
+  p.id("personas").hijos[0].hijos.at(-1).hijos[0].emitir("click");
+  await avanzar();
+  p.contenido.hijos.find((n) => n.textContent === "Enviar mensaje").emitir("click");
+  await avanzar();
+  assert.equal(p.perfil.open, false);
+  assert.equal(p.id("nombre-conversacion").textContent, "Cuenta 4");
+  const form = p.id("form-mensaje");
+  assert.equal(form.hidden, false);
+  form.elements.texto.value = "Borrador de la cuenta 1";
+  p.rotar();
+  await form.emitir("submit");
+  assert.deepEqual(p.peticiones.filter(([ruta]) => ruta.startsWith("mensajes/")), [
+    ["mensajes/hilo?id=4", "prueba-1"],
+  ]);
+  assert.equal(form.hidden, true);
+});
+
+async function formularioReporte(p) {
+  await abrirPerfilAjeno(p);
+  p.contenido.hijos.find((n) => n.textContent === "Reportar usuario").emitir("click");
+  return p.id("dialogo-reporte").querySelector("div").hijos.find((n) => n.elements);
+}
+
+for (const [motivo, esperado] of [
+  ["spam", ["reportes", {destinatario_id: 4, motivo: "spam", comentario: "Borrador privado"}]],
+  ["ocultar", ["ocultamientos", {destinatario_id: 4}]],
+  ["sesion nueva", null],
+]) {
+  test(`el formulario de moderación separa la acción: ${motivo}`, async () => {
+    const p = await pagina({visitante: true});
+    const form = await formularioReporte(p);
+    assert.equal(p.id("dialogo-reporte").open, true);
+    if (!esperado) p.rotar();
+    else form.elements.motivo.value = motivo;
+    form.emitir("change");
+    form.emitir("submit");
+    await avanzar();
+    assert.deepEqual(p.moderacion, esperado ? [esperado] : []);
+    assert.deepEqual(p.peticiones.filter(([ruta]) => ["reportes", "ocultamientos"].includes(ruta)),
+      esperado ? [[esperado[0], "prueba-1"]] : []);
+    assert.equal(p.id("dialogo-reporte").open, false);
+    assert.equal(p.id("recomendaciones").hijos.length, 0);
+  });
+}
+
+test("aviso privado al restaurar la sesión e ingresar, y aviso neutro en otro perfil", async () => {
+  const p = await pagina({visitante: true, restringido: true});
+  assert.equal(p.id("dialogo-aviso").open, true);
+  assert.match(p.id("detalle-aviso").textContent, /5 reportes/);
+  p.id("dialogo-aviso").close();
+  await abrirPerfilAjeno(p);
+  assert.ok(p.contenido.hijos.some((n) => n.textContent === "Esta cuenta tiene restricciones activas."));
+  await p.id("salir").emitir("click", {currentTarget: p.id("salir")});
+  assert.equal(p.id("detalle-aviso").textContent, "");
+  p.origen.cookie = 2;
+  await p.id("form-ingreso").emitir("submit", {currentTarget: p.id("form-ingreso")});
+  assert.equal(p.id("dialogo-aviso").open, true);
+  assert.match(p.id("detalle-aviso").textContent, /5 reportes/);
 });
