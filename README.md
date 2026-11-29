@@ -1,44 +1,41 @@
-# Pamplona Conecta: demo de recomendaciones
+# Pamplona Conecta: cuentas y recomendaciones
 
-Al abrir la página, el frontend le pide una recomendación a SWI-Prolog. Prolog lee el grafo de amistades de SQLite, deduce quiénes son amigos de amigos y devuelve en JSON los nombres que explican cada sugerencia.
+Crea una cuenta o entra con una cuenta de demostración. SWI-Prolog sirve la página y la API en el mismo origen, mantiene las sesiones en SQLite y explica las recomendaciones mediante los amigos en común.
 
-## Ejecutar la demo
+## Probar la demo
 
-Necesitas SWI-Prolog y el ejecutable `sqlite3` (con opción `-json`, disponible desde SQLite 3.33). Desde `pamplona-conecta/`:
+Necesitas SWI-Prolog y el ejecutable `sqlite3` (3.38 o posterior). Desde la raíz del proyecto:
 
 ```bash
-sqlite3 -bail backend/datos.sqlite < backend/demo.sql
-swipl -q -s backend/servidor.pl -- 8093 backend/datos.sqlite
+sqlite3 -bail backend/demo.sqlite < backend/demo.sql
+swipl -q -s backend/servidor.pl -- 8093 backend/demo.sqlite --demo
 ```
 
-Ejecuta el primer comando solo para crear una base nueva; para volver a abrir la demo, basta con iniciar el servidor. Abre <http://127.0.0.1:8093/> y despliega **2 amigos en común** en la tarjeta de Carlos Gómez. Deben aparecer Ana Torres y Luis Mendoza. No abras `index.html` directamente: SWI-Prolog sirve tanto la página como la API desde el mismo origen.
+1. Ejecuta el primer comando **solo para crear una base de demostración nueva**; si ya tienes una base con los datos de ejemplo, usa su ruta en el segundo comando.
+2. Abre <http://127.0.0.1:8093/> e inicia sesión como `maria@unipamplona.edu.co` con `PamplonaDemo2026!`.
+3. Despliega **2 amigos en común** en la tarjeta de Carlos Gómez: aparecen Ana Torres y Luis Mendoza. Cierra sesión para volver a la pantalla de acceso.
 
-Si SWI-Prolog dice `Address already in use`, otro servicio ya usa ese puerto. Cambia `8093` por un puerto libre en el comando y en la URL.
+`--demo` añade credenciales conocidas a los usuarios de ejemplo que ya están en la base, sin reemplazar cuentas existentes. Úsalo solo con una base de demostración separada. Para una base nueva sin esos usuarios, ejecuta `sqlite3 -bail backend/local.sqlite < backend/esquema.sql` e inicia el servidor con `swipl -q -s backend/servidor.pl -- 8093 backend/local.sqlite` (sin `--demo`). Abre **Crear cuenta** y luego inicia sesión con esa cuenta. El arranque normal no instala credenciales de demostración.
 
-## Cómo viajan los datos
+El servidor escucha solo en la máquina local. Si el puerto 8093 está ocupado, cambia el puerto en el comando y en la URL. No abras `index.html` directamente.
 
-| Capa | Responsabilidad |
+## Contrato de la API
+
+| Petición | Resultado |
 | --- | --- |
-| `backend/demo.sql` | Crea los datos ficticios: usuarios y amistades confirmadas. |
-| `backend/base_datos.pl` | Lee un grafo consistente por petición con una consulta SQLite de solo lectura. No mantiene una copia global de hechos. |
-| `backend/motor_logico.pl` | Interpreta la amistad en ambos sentidos, deduce candidatos de segundo grado y descarta a la propia usuaria y a sus amigos directos. Agrupa los puentes sin repetir candidatos. |
-| `backend/servidor.pl` | Sirve la página y responde a `GET /api/recomendaciones` con `usuario` y `recomendaciones`. |
-| `frontend/src/cliente_api.js` | Consume ese JSON mediante `fetch` y muestra la explicación social. No calcula recomendaciones. |
+| `POST /api/autenticacion/registro` | Recibe `nombre`, `programa`, `correo` y `clave`; devuelve `usuario_id` sin iniciar sesión. |
+| `POST /api/autenticacion/ingreso` | Recibe `correo` y `clave`; devuelve `usuario` y crea una cookie de sesión HttpOnly y SameSite=Strict. |
+| `GET /api/autenticacion/sesion` | Devuelve el `usuario` de la sesión o un 401. |
+| `GET /api/recomendaciones` | Devuelve `usuario` y `recomendaciones` para la sesión activa o un 401. |
+| `POST /api/autenticacion/salir` | Recibe `{}`, revoca la sesión y borra la cookie. |
 
-Puedes consultar la misma respuesta sin navegador:
-
-```bash
-curl -fsS http://127.0.0.1:8093/api/recomendaciones
-```
+Todos los POST requieren JSON y la cabecera `X-Pamplona-Request: 1`. No se habilita CORS. Las contraseñas y los tokens de sesión no se guardan en claro; las sesiones vencen a las ocho horas. El esquema se aplica sin reemplazar usuarios ni amistades previas.
 
 ## Verificar
 
 ```bash
-python3 -m unittest discover -s pruebas -v
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s pruebas -v
+node --check frontend/src/cliente_api.js
 ```
 
-Las pruebas levantan un servidor y una base SQLite temporal. Comprueban la página, el JSON de recomendaciones y que una amistad nueva cambia el resultado sin reiniciar Prolog.
-
-## Alcance
-
-La demo escucha solo en la máquina local y usa a María, una usuaria ficticia fija. Aún no implementa cuentas, chat, solicitudes de amistad, privacidad ni moderación. El detalle de amigos en común es una explicación social, **no** un árbol SLD; el diagnóstico técnico queda para la sustentación.
+Las pruebas levantan SWI-Prolog con SQLite temporal y verifican registro, acceso, sesión, salida y el efecto de una amistad nueva sin reiniciar el servidor. El detalle de amigos en común es una explicación social, no un árbol SLD.

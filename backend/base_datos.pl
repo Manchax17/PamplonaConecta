@@ -1,7 +1,11 @@
-:- module(base_datos, [leer_grafo/3]).
+:- module(base_datos, [leer_grafo/3, sqlite_consulta/5, aplicar_sql/3]).
 
+:- use_module(library(crypto), [hex_bytes/2]).
 :- use_module(library(http/json)).
+:- use_module(library(pcre), [re_match/2]).
 :- use_module(library(process)).
+:- use_module(library(readutil), [read_file_to_string/3]).
+:- use_module(library(utf8), [utf8_codes//1]).
 
 % Una sola consulta lee el grafo desde una instantánea de SQLite.
 leer_grafo(Archivo, Usuarios, Amistades) :-
@@ -11,9 +15,24 @@ leer_grafo(Archivo, Usuarios, Amistades) :-
                 UNION ALL
                 SELECT 'amistad', NULL, NULL, NULL, usuario_a, usuario_b
                 FROM amistades;",
-    process_create(path(sqlite3),
-                   ['-batch', '-bail', '-readonly', '-json', '-init', '/dev/null', Archivo, Consulta],
-                   [stdout(pipe(Salida)), process(Proceso)]),
+    sqlite_consulta(Archivo, lectura, Consulta, [], Filas),
+    separar_filas(Filas, Usuarios, Amistades).
+
+aplicar_sql(Archivo, Nombre, Parametros) :-
+    source_file(aplicar_sql(_, _, _), Fuente),
+    file_directory_name(Fuente, Directorio),
+    directory_file_path(Directorio, Nombre, Ruta),
+    read_file_to_string(Ruta, SQL, [encoding(utf8)]),
+    sqlite_consulta(Archivo, escritura, SQL, Parametros, []).
+
+% SQL y nombres de parámetros provienen del código; los valores se ligan como texto UTF-8.
+sqlite_consulta(Archivo, Modo, SQL, Parametros, Filas) :-
+    opciones_modo(Modo, Opciones),
+    phrase(ligar_parametros(Parametros), Enlaces),
+    string_concat("PRAGMA foreign_keys=ON;\n", SQL, Lote),
+    append([['-batch', '-bail', '-json', '-init', '/dev/null', '-cmd', '.timeout 2500'],
+            Opciones, Enlaces, [Archivo, Lote]], Argumentos),
+    process_create(path(sqlite3), Argumentos, [stdout(pipe(Salida, [encoding(utf8)])), process(Proceso)]),
     setup_call_cleanup(
         true,
         setup_call_cleanup(true, read_string(Salida, _, JSON), close(Salida)),
@@ -26,8 +45,24 @@ leer_grafo(Archivo, Usuarios, Amistades) :-
     (   JSON == ""
     ->  Filas = []
     ;   atom_json_dict(JSON, Filas, [])
-    ),
-    separar_filas(Filas, Usuarios, Amistades).
+    ).
+
+opciones_modo(lectura, ['-readonly']).
+opciones_modo(escritura, []).
+
+ligar_parametros([]) --> [].
+ligar_parametros([Par|Pares]) --> ['-cmd', '.parameter init'], ligar_pares([Par|Pares]).
+
+ligar_pares([]) --> [].
+ligar_pares([Nombre-Valor|Resto]) -->
+    { re_match("\\A[a-z_][a-z_0-9]*\\z", Nombre),
+      string_codes(Valor, Codigos),
+      phrase(utf8_codes(Codigos), Bytes),
+      hex_bytes(Hex, Bytes),
+      format(atom(Comando), '.parameter set @~a "CAST(X\'~a\' AS TEXT)"', [Nombre, Hex])
+    },
+    ['-cmd', Comando],
+    ligar_pares(Resto).
 
 separar_filas([], [], []).
 separar_filas([Fila|Filas], [usuario(Id, Nombre, Programa)|Usuarios], Amistades) :-

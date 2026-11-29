@@ -1,0 +1,90 @@
+:- module(api, [requiere_sesion/3]).
+
+:- use_module(library(http/http_dispatch)).
+:- use_module(library(http/http_json)).
+:- use_module(library(http/http_wrapper), [http_send_header/1]).
+:- use_module(autenticacion).
+:- use_module(base_datos, [leer_grafo/3]).
+:- use_module(motor_logico).
+
+:- http_handler(root('api/autenticacion/registro'), responder(registro), [method(post)]).
+:- http_handler(root('api/autenticacion/ingreso'), responder(ingreso), [method(post)]).
+:- http_handler(root('api/autenticacion/sesion'), responder(sesion), [method(get)]).
+:- http_handler(root('api/autenticacion/salir'), responder(salir), [method(post)]).
+:- http_handler(root('api/recomendaciones'), responder(recomendaciones), [method(get)]).
+
+responder(Accion, Peticion) :-
+    format('Cache-Control: no-store~n'),
+    catch(( exigir_host_local(Peticion),
+            memberchk(base_datos(Base), Peticion),
+            once(respuesta(Accion, Base, Peticion))
+          -> true
+          ;  responder_error(interno)
+          ),
+          Error, responder_error(Error)).
+
+responder_error(error_api(Estado, Mensaje)) :- !,
+    reply_json_dict(_{error:Mensaje}, [status(Estado)]).
+responder_error(_) :-
+    reply_json_dict(_{error:"No pudimos procesar la petición."}, [status(500)]).
+
+respuesta(registro, Base, Peticion) :-
+    datos_json(Peticion, Datos),
+    registrar(Base, Datos, Id),
+    reply_json_dict(_{usuario_id:Id}, [status(201)]).
+respuesta(ingreso, Base, Peticion) :-
+    datos_json(Peticion, Datos),
+    token_peticion(Peticion, Anterior),
+    iniciar_sesion(Base, Datos, Anterior, Usuario, Token, Duracion),
+    cookie_sesion(Token, Duracion),
+    reply_json_dict(_{usuario:Usuario}).
+respuesta(sesion, Base, Peticion) :-
+    requiere_sesion(Base, Peticion, Usuario),
+    reply_json_dict(_{usuario:Usuario}).
+respuesta(salir, Base, Peticion) :-
+    datos_json(Peticion, _),
+    token_peticion(Peticion, Token),
+    cerrar_sesion(Base, Token),
+    cookie_sesion('', 0),
+    reply_json_dict(_{estado:ok}).
+respuesta(recomendaciones, Base, Peticion) :-
+    requiere_sesion(Base, Peticion, Usuario),
+    leer_grafo(Base, Usuarios, Amistades),
+    recomendar(Usuario.id, Usuarios, Amistades, Lista),
+    reply_json_dict(_{usuario:Usuario, recomendaciones:Lista}).
+
+requiere_sesion(Base, Peticion, Usuario) :-
+    (   token_peticion(Peticion, Token), usuario_sesion(Base, Token, Usuario)
+    ->  true
+    ;   throw(error_api(401, "Inicia sesión para continuar."))
+    ).
+
+exigir_host_local(Peticion) :-
+    (   memberchk(host(Host), Peticion), memberchk(Host, ['127.0.0.1', localhost])
+    ->  true
+    ;   throw(error_api(403, "Petición no autorizada."))
+    ).
+
+datos_json(Peticion, Datos) :-
+    (   memberchk(x_pamplona_request('1'), Peticion),
+        memberchk(content_type(Tipo), Peticion), is_json_content_type(Tipo)
+    ->  true
+    ;   throw(error_api(403, "Petición no autorizada."))
+    ),
+    (   memberchk(content_length(Largo), Peticion), between(1, 8192, Largo),
+        catch(http_read_json_dict(Peticion, Datos), _, fail), is_dict(Datos)
+    ->  true
+    ;   throw(error_api(400, "Petición inválida."))
+    ).
+
+token_peticion(Peticion, Token) :-
+    (   memberchk(cookie(Cookies), Peticion), memberchk(pamplona_sesion=Valor, Cookies)
+    ->  Token = Valor
+    ;   Token = ''
+    ).
+
+% Evita que el analizador CGI convierta Max-Age en max_age.
+cookie_sesion(Token, Duracion) :-
+    format(atom(Cookie), 'pamplona_sesion=~a; Path=/; Max-Age=~d; HttpOnly; SameSite=Strict',
+           [Token, Duracion]),
+    http_send_header(set_cookie(Cookie)).

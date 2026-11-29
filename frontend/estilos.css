@@ -33,3 +33,21 @@ h2 + p { margin: 0.25rem 0 0.85rem; color: #485670; }
 summary { color: #9f2537; cursor: pointer; font-weight: 600; }
 summary:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
 details ul { padding-inline-start: 1.4rem; }
+
+#estado-cuenta:empty { display: none; }
+#cuenta-activa button { margin-inline-start: 0.5rem; }
+.pestanas { display: flex; gap: 0.5rem; margin-block: 1.25rem; }
+button, input { font: inherit; }
+button {
+  padding: 0.4rem 0.8rem;
+  border: 1px solid #9f2537;
+  border-radius: 0.4rem;
+  background: white;
+  color: #9f2537;
+  cursor: pointer;
+}
+button[aria-selected="true"], button[type="submit"] { background: #9f2537; color: white; }
+form { display: grid; gap: 0.75rem; max-width: 24rem; }
+form label { display: grid; gap: 0.25rem; }
+form input { min-width: 0; padding: 0.4rem; border: 1px solid #657694; border-radius: 0.4rem; }
+form button { justify-self: start; }

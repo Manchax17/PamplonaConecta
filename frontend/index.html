@@ -10,14 +10,49 @@
 <body>
   <header class="cabecera">
     <strong>Pamplona Conecta</strong>
-    <span id="usuario"></span>
+    <div id="cuenta-activa" hidden>
+      <span id="usuario"></span>
+      <button id="salir" type="button">Cerrar sesión</button>
+    </div>
   </header>
   <main>
-    <p class="etiqueta">Comunidad académica · Demo</p>
-    <h1>Personas que quizás conozcas</h1>
-    <p class="introduccion">Descubre a otras personas a través de tus amigos en común.</p>
-    <p id="estado" role="status">Cargando recomendaciones…</p>
-    <ul id="recomendaciones" aria-label="Recomendaciones"></ul>
+    <p id="estado-cuenta" role="status">Comprobando sesión…</p>
+    <noscript>Activa JavaScript para crear una cuenta o iniciar sesión.</noscript>
+
+    <section id="autenticacion" hidden>
+      <p class="etiqueta">Comunidad académica</p>
+      <h1>Conecta con tu comunidad</h1>
+      <div class="pestanas" role="tablist" aria-label="Acceso a la cuenta">
+        <button id="tab-ingreso" type="button" role="tab" aria-selected="true" aria-controls="panel-ingreso">Iniciar sesión</button>
+        <button id="tab-registro" type="button" role="tab" aria-selected="false" aria-controls="panel-registro" tabindex="-1">Crear cuenta</button>
+      </div>
+      <div id="panel-ingreso" role="tabpanel" aria-labelledby="tab-ingreso">
+        <form id="form-ingreso">
+          <label>Correo <input name="correo" type="email" autocomplete="username" maxlength="254" required></label>
+          <label>Contraseña <input name="clave" type="password" autocomplete="current-password" maxlength="128" required></label>
+          <button type="submit">Iniciar sesión</button>
+        </form>
+      </div>
+      <div id="panel-registro" role="tabpanel" aria-labelledby="tab-registro" hidden>
+        <form id="form-registro">
+          <label>Nombre <input name="nombre" autocomplete="name" maxlength="120" required></label>
+          <label>Programa académico <input name="programa" maxlength="120" required></label>
+          <label>Correo <input name="correo" type="email" autocomplete="username" maxlength="254" required></label>
+          <label>Contraseña (mínimo 8 caracteres)
+            <input name="clave" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+          </label>
+          <button type="submit">Crear cuenta</button>
+        </form>
+      </div>
+    </section>
+
+    <section id="comunidad" hidden>
+      <p class="etiqueta">Comunidad académica</p>
+      <h1>Personas que quizás conozcas</h1>
+      <p class="introduccion">Descubre a otras personas a través de tus amigos en común.</p>
+      <p id="estado" role="status"></p>
+      <ul id="recomendaciones" aria-label="Recomendaciones"></ul>
+    </section>
   </main>
 </body>
 </html>
