@@ -32,6 +32,7 @@
           <label>Contraseña <input name="clave" type="password" autocomplete="current-password" maxlength="128" required></label>
           <button type="submit">Iniciar sesión</button>
         </form>
+        <p><a href="/recuperar">¿Olvidaste tu contraseña?</a></p>
       </div>
       <div id="panel-registro" role="tabpanel" aria-labelledby="tab-registro" hidden>
         <form id="form-registro">
@@ -44,6 +45,32 @@
           <button type="submit">Crear cuenta</button>
         </form>
       </div>
+    </section>
+
+    <section id="recuperacion" class="tarjeta-recuperacion" hidden>
+      <svg aria-hidden="true" viewBox="0 0 48 40" width="64" fill="none" stroke="currentColor" stroke-width="2.5">
+        <path d="M26 31H7a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4h29a4 4 0 0 1 4 4v6M7 10l14 11 14-11"/>
+        <rect x="28" y="24" width="17" height="13" rx="2"/>
+        <path d="M32 24v-4a4.5 4.5 0 0 1 9 0v4m-4.5 4v5"/>
+      </svg>
+      <div id="panel-recuperar" hidden>
+        <h1 tabindex="-1">Recuperar contraseña</h1>
+        <p class="introduccion">Ingresa tu correo institucional para solicitar un enlace de recuperación de demostración.</p>
+        <form id="form-recuperar" method="post">
+          <label>Correo electrónico <input name="correo" type="email" autocomplete="username" maxlength="254" required></label>
+          <button type="submit">Solicitar enlace de recuperación</button>
+        </form>
+      </div>
+      <div id="panel-restablecer" hidden>
+        <h1 tabindex="-1">Restablecer contraseña</h1>
+        <p class="introduccion">Elige una nueva contraseña de al menos 8 caracteres.</p>
+        <form id="form-restablecer" method="post">
+          <label>Nueva contraseña <input name="clave" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+          <label>Confirma la contraseña <input name="confirmacion" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+          <button type="submit">Restablecer contraseña</button>
+        </form>
+      </div>
+      <p><a href="/">← Volver al inicio de sesión</a></p>
     </section>
 
     <section id="comunidad" hidden>

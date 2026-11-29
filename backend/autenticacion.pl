@@ -1,6 +1,7 @@
 :- module(autenticacion,
           [sembrar_cuentas_demo/1, registrar/3, iniciar_sesion/6,
-           usuario_sesion/3, cerrar_sesion/2]).
+           usuario_sesion/3, cerrar_sesion/2, correo_normalizado/2,
+           clave_nueva/2, parte_aleatoria/1, parte_token/1, hash_credencial/2]).
 
 :- use_module(library(crypto)).
 :- use_module(library(pcre), [re_match/2]).
@@ -14,7 +15,7 @@ registrar(Base, Datos, Id) :-
     (   campo_perfil(Datos, nombre, Nombre),
         campo_perfil(Datos, programa, Programa),
         correo_normalizado(Datos, Correo),
-        clave(Datos, Clave), string_length(Clave, Largo), Largo >= 8
+        clave_nueva(Datos, Clave)
     ->  true
     ;   throw(error_api(400, "Revisa los datos de la cuenta."))
     ),
@@ -80,10 +81,13 @@ parte_aleatoria(Parte) :-
     hex_bytes(Parte, Bytes).
 
 hash_token(partes(Cookie, Prueba), Hash) :-
-    re_match("\\A[0-9a-f]{64}\\z", Cookie),
-    re_match("\\A[0-9a-f]{64}\\z", Prueba),
+    parte_token(Cookie),
+    parte_token(Prueba),
     atom_concat(Cookie, Prueba, Token),
-    crypto_data_hash(Token, Hash, [algorithm(sha256)]).
+    hash_credencial(Token, Hash).
+
+parte_token(Parte) :- re_match("\\A[0-9a-f]{64}\\z", Parte).
+hash_credencial(Token, Hash) :- crypto_data_hash(Token, Hash, [algorithm(sha256)]).
 
 campo_perfil(Datos, Campo, Valor) :-
     get_dict(Campo, Datos, Bruto), string(Bruto),
@@ -97,6 +101,9 @@ correo_normalizado(Datos, Correo) :-
     string_lower(Limpio, Correo),
     string_length(Correo, Largo), Largo =< 254,
     re_match("\\A[^@\\s[:cntrl:]]+@[^@\\s[:cntrl:].]+(?:\\.[^@\\s[:cntrl:].]+)+\\z", Correo).
+
+clave_nueva(Datos, Clave) :-
+    clave(Datos, Clave), string_length(Clave, Largo), Largo >= 8.
 
 clave(Datos, Clave) :-
     get_dict(clave, Datos, Clave), string(Clave),

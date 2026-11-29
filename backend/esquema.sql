@@ -27,5 +27,11 @@ CREATE TABLE IF NOT EXISTS sesiones (
 
 CREATE INDEX IF NOT EXISTS sesiones_expira ON sesiones (expira);
 
-PRAGMA user_version = 1;
+CREATE TABLE IF NOT EXISTS recuperaciones (
+    usuario_id INTEGER PRIMARY KEY REFERENCES cuentas (usuario_id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    expira INTEGER NOT NULL
+);
+
+PRAGMA user_version = 2;
 COMMIT;

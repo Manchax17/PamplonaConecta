@@ -21,8 +21,8 @@ leer_grafo(Archivo, Usuarios, Amistades) :-
 preparar_esquema(Archivo) :-
     sqlite_consulta(Archivo, lectura, "PRAGMA user_version;", [], [Fila]),
     Version = Fila.user_version,
-    (   Version == 1 -> true
-    ;   Version == 0 -> aplicar_sql(Archivo, 'esquema.sql', [])
+    (   Version == 2 -> true
+    ;   memberchk(Version, [0, 1]) -> aplicar_sql(Archivo, 'esquema.sql', [])
     ;   throw(error(domain_error(version_esquema, Version), _))
     ).
 
@@ -35,15 +35,22 @@ aplicar_sql(Archivo, Nombre, Parametros) :-
 
 % SQL y nombres de parámetros provienen del código; los valores se ligan como texto UTF-8.
 sqlite_consulta(Archivo, Modo, SQL, Parametros, Filas) :-
-    opciones_modo(Modo, Opciones),
+    opciones_modo(Modo, Opciones, Diagnostico),
     phrase(ligar_parametros(Parametros), Enlaces),
-    string_concat("PRAGMA foreign_keys=ON;\n", SQL, Lote),
-    append([['-batch', '-bail', '-json', '-init', '/dev/null', '-cmd', '.timeout 2500'],
-            Opciones, Enlaces, [Archivo, Lote]], Argumentos),
-    process_create(path(sqlite3), Argumentos, [stdout(pipe(Salida, [encoding(utf8)])), process(Proceso)]),
+    % Los valores ligados no deben quedar visibles en los argumentos del proceso.
+    append(Enlaces, ["PRAGMA foreign_keys=ON;", SQL], Lineas),
+    atomics_to_string(Lineas, "\n", Lote),
+    append(['-batch', '-bail', '-json', '-init', '/dev/null', '-cmd', '.timeout 2500'|Opciones],
+           [Archivo], Argumentos),
+    process_create(path(sqlite3), Argumentos,
+        [stdin(pipe(Entrada, [encoding(utf8)])), stdout(pipe(Salida, [encoding(utf8)])),
+         process(Proceso)|Diagnostico]),
     setup_call_cleanup(
         true,
-        setup_call_cleanup(true, read_string(Salida, _, JSON), close(Salida)),
+        setup_call_cleanup(true,
+            ( setup_call_cleanup(true, format(Entrada, '~s~n', [Lote]), close(Entrada)),
+              read_string(Salida, _, JSON) ),
+            close(Salida)),
         process_wait(Proceso, Estado)
     ),
     (   Estado == exit(0)
@@ -55,11 +62,12 @@ sqlite_consulta(Archivo, Modo, SQL, Parametros, Filas) :-
     ;   atom_json_dict(JSON, Filas, [])
     ).
 
-opciones_modo(lectura, ['-readonly']).
-opciones_modo(escritura, []).
+opciones_modo(lectura, ['-readonly'], []).
+opciones_modo(escritura, [], []).
+opciones_modo(privada, [], [stderr(null)]).
 
 ligar_parametros([]) --> [].
-ligar_parametros([Par|Pares]) --> ['-cmd', '.parameter init'], ligar_pares([Par|Pares]).
+ligar_parametros([Par|Pares]) --> ['.parameter init'], ligar_pares([Par|Pares]).
 
 ligar_pares([]) --> [].
 ligar_pares([Nombre-Valor|Resto]) -->
@@ -69,7 +77,7 @@ ligar_pares([Nombre-Valor|Resto]) -->
       hex_bytes(Hex, Bytes),
       format(atom(Comando), '.parameter set @~a "CAST(X\'~a\' AS TEXT)"', [Nombre, Hex])
     },
-    ['-cmd', Comando],
+    [Comando],
     ligar_pares(Resto).
 
 separar_filas([], [], []).

@@ -135,13 +135,43 @@ document.querySelector("#salir").addEventListener("click", (evento) => operar(ev
   estadoCuenta.textContent = "Sesión cerrada.";
 }));
 
-try {
-  const datos = await api("autenticacion/sesion");
+function mostrarRecuperacion(modo) {
+  const panel = document.querySelector(`#panel-${modo}`);
+  const formulario = document.querySelector(`#form-${modo}`);
+  const token = new URLSearchParams(location.hash.slice(1)).get("token");
+  if (location.hash) history.replaceState(null, "", location.pathname);
+  document.querySelector("#recuperacion").hidden = panel.hidden = false;
+  panel.querySelector("h1").focus();
   estadoCuenta.textContent = "";
-  await cargarComunidad(datos.usuario);
-} catch (error) {
-  mostrarSesion(null);
-  estadoCuenta.textContent = error.codigo === 401 ? "" : error.message;
-} finally {
   ocupado = false;
+  if (modo === "restablecer" && !token) {
+    formulario.hidden = true;
+    estadoCuenta.textContent = "El enlace de recuperación no es válido o ha vencido.";
+    return;
+  }
+  formulario.addEventListener("submit", (evento) => operar(evento, async () => {
+    const {correo, clave, confirmacion} = Object.fromEntries(new FormData(formulario));
+    if (modo === "restablecer" && clave !== confirmacion) {
+      throw new Error("Las contraseñas no coinciden.");
+    }
+    const datos = await api(`autenticacion/${modo}`, modo === "recuperar" ? {correo} : {token, clave});
+    formulario.reset();
+    if (modo === "restablecer") formulario.hidden = true;
+    estadoCuenta.textContent = datos.mensaje;
+  }));
+}
+
+if (location.pathname === "/recuperar" || location.pathname === "/restablecer") {
+  mostrarRecuperacion(location.pathname.slice(1));
+} else {
+  try {
+    const datos = await api("autenticacion/sesion");
+    estadoCuenta.textContent = "";
+    await cargarComunidad(datos.usuario);
+  } catch (error) {
+    mostrarSesion(null);
+    estadoCuenta.textContent = error.codigo === 401 ? "" : error.message;
+  } finally {
+    ocupado = false;
+  }
 }

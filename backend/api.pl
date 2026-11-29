@@ -4,6 +4,7 @@
 :- use_module(library(http/http_json)).
 :- use_module(library(http/http_wrapper), [http_send_header/1]).
 :- use_module(autenticacion).
+:- use_module(recuperacion, [solicitar_recuperacion/3, restablecer_clave/3]).
 :- use_module(base_datos, [leer_grafo/3]).
 :- use_module(motor_logico).
 
@@ -11,6 +12,8 @@
 :- http_handler(root('api/autenticacion/ingreso'), responder(ingreso), [method(post)]).
 :- http_handler(root('api/autenticacion/sesion'), responder(sesion), [method(get)]).
 :- http_handler(root('api/autenticacion/salir'), responder(salir), [method(post)]).
+:- http_handler(root('api/autenticacion/recuperar'), responder(recuperar), [method(post)]).
+:- http_handler(root('api/autenticacion/restablecer'), responder(restablecer), [method(post)]).
 :- http_handler(root('api/recomendaciones'), responder(recomendaciones), [method(get)]).
 
 responder(Accion, Peticion) :-
@@ -47,6 +50,17 @@ respuesta(salir, Base, Peticion) :-
     cerrar_sesion(Base, Token),
     cookie_sesion('', 0),
     reply_json_dict(_{estado:ok}).
+respuesta(recuperar, Base, Peticion) :-
+    datos_json(Peticion, Datos),
+    exigir_buzon(Peticion, Buzon),
+    solicitar_recuperacion(Base, Buzon, Datos),
+    reply_json_dict(_{mensaje:"Si el correo está registrado, habrá un enlace de recuperación en el buzón de demostración."},
+                    [status(202)]).
+respuesta(restablecer, Base, Peticion) :-
+    datos_json(Peticion, Datos),
+    exigir_buzon(Peticion, Buzon),
+    restablecer_clave(Base, Buzon, Datos),
+    reply_json_dict(_{mensaje:"Contraseña restablecida. Ya puedes iniciar sesión."}).
 respuesta(recomendaciones, Base, Peticion) :-
     requiere_sesion(Base, Peticion, Usuario),
     leer_grafo(Base, Usuarios, Amistades),
@@ -63,6 +77,12 @@ exigir_host_local(Peticion) :-
     (   memberchk(host(Host), Peticion), memberchk(Host, ['127.0.0.1', localhost])
     ->  true
     ;   throw(error_api(403, "Petición no autorizada."))
+    ).
+
+exigir_buzon(Peticion, Buzon) :-
+    (   memberchk(modo_demo(Modo), Peticion), Modo = buzon(Buzon)
+    ->  true
+    ;   throw(error_api(503, "La recuperación solo está disponible en modo demostración."))
     ).
 
 datos_json(Peticion, Datos) :-
