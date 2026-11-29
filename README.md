@@ -8,10 +8,12 @@ Necesitas SWI-Prolog y el ejecutable `sqlite3` (con opción `-json`, disponible 
 
 ```bash
 sqlite3 -bail backend/datos.sqlite < backend/demo.sql
-swipl -q -s backend/servidor.pl -- 8080 backend/datos.sqlite
+swipl -q -s backend/servidor.pl -- 8093 backend/datos.sqlite
 ```
 
-Ejecuta el primer comando solo para crear una base nueva; para volver a abrir la demo, basta con iniciar el servidor. Abre <http://127.0.0.1:8080/> y despliega **2 amigos en común** en la tarjeta de Carlos Gómez. Deben aparecer Ana Torres y Luis Mendoza. No abras `index.html` directamente: SWI-Prolog sirve tanto la página como la API desde el mismo origen.
+Ejecuta el primer comando solo para crear una base nueva; para volver a abrir la demo, basta con iniciar el servidor. Abre <http://127.0.0.1:8093/> y despliega **2 amigos en común** en la tarjeta de Carlos Gómez. Deben aparecer Ana Torres y Luis Mendoza. No abras `index.html` directamente: SWI-Prolog sirve tanto la página como la API desde el mismo origen.
+
+Si SWI-Prolog dice `Address already in use`, otro servicio ya usa ese puerto. Cambia `8093` por un puerto libre en el comando y en la URL.
 
 ## Cómo viajan los datos
 
@@ -26,7 +28,7 @@ Ejecuta el primer comando solo para crear una base nueva; para volver a abrir la
 Puedes consultar la misma respuesta sin navegador:
 
 ```bash
-curl -fsS http://127.0.0.1:8080/api/recomendaciones
+curl -fsS http://127.0.0.1:8093/api/recomendaciones
 ```
 
 ## Verificar
