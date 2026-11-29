@@ -33,5 +33,22 @@ CREATE TABLE IF NOT EXISTS recuperaciones (
     expira INTEGER NOT NULL
 );
 
-PRAGMA user_version = 2;
+CREATE TABLE IF NOT EXISTS perfiles (
+    usuario_id INTEGER PRIMARY KEY REFERENCES usuarios (id) ON DELETE CASCADE,
+    biografia TEXT NOT NULL CHECK (length(biografia) <= 500),
+    amigos_publicos INTEGER NOT NULL CHECK (amigos_publicos IN (0, 1))
+);
+
+CREATE TABLE IF NOT EXISTS solicitudes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    remitente_id INTEGER NOT NULL REFERENCES usuarios (id) ON DELETE CASCADE,
+    destinatario_id INTEGER NOT NULL REFERENCES usuarios (id) ON DELETE CASCADE,
+    CHECK (remitente_id <> destinatario_id)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS solicitudes_por_par
+    ON solicitudes (min(remitente_id, destinatario_id), max(remitente_id, destinatario_id));
+CREATE INDEX IF NOT EXISTS solicitudes_entrada ON solicitudes (destinatario_id, id);
+
+PRAGMA user_version = 3;
 COMMIT;

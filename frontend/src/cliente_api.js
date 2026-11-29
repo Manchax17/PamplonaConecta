@@ -1,6 +1,6 @@
+import {crearComunidad} from "./social.js";
+
 const usuario = document.querySelector("#usuario");
-const lista = document.querySelector("#recomendaciones");
-const estado = document.querySelector("#estado");
 const estadoCuenta = document.querySelector("#estado-cuenta");
 const autenticacion = document.querySelector("#autenticacion");
 const comunidad = document.querySelector("#comunidad");
@@ -10,27 +10,7 @@ const registro = document.querySelector("#form-registro");
 const pestanas = [...document.querySelectorAll('[role="tab"]')];
 const clavePruebaSesion = "pamplona_prueba_sesion";
 
-function elemento(etiqueta, texto) {
-  const nodo = document.createElement(etiqueta);
-  nodo.textContent = texto;
-  return nodo;
-}
-
-function tarjeta(persona) {
-  const item = document.createElement("li");
-  const detalle = document.createElement("details");
-  const total = persona.total_amigos_en_comun;
-  detalle.append(elemento("summary", total === 1 ? "1 amigo en común" : `${total} amigos en común`));
-  const amigos = document.createElement("ul");
-  for (const amigo of persona.amigos_en_comun) {
-    amigos.append(elemento("li", amigo.nombre));
-  }
-  detalle.append(amigos);
-  item.append(elemento("h2", persona.nombre), elemento("p", persona.programa), detalle);
-  return item;
-}
-
-async function api(ruta, datos) {
+async function api(ruta, datos, signal) {
   const opciones = datos === undefined ? {headers: {}} : {
     method: "POST",
     headers: {"Content-Type": "application/json", "X-Pamplona-Request": "1"},
@@ -39,7 +19,7 @@ async function api(ruta, datos) {
   const prueba = localStorage.getItem(clavePruebaSesion);
   if (prueba) opciones.headers["X-Pamplona-Session"] = prueba;
   const fallo = "No pudimos procesar la petición. Inténtalo de nuevo.";
-  const respuesta = await fetch(`/api/${ruta}`, {...opciones, mode: "same-origin"})
+  const respuesta = await fetch(`/api/${ruta}`, {...opciones, mode: "same-origin", signal})
     .catch(() => { throw new Error(fallo); });
   const cuerpo = await respuesta.json().catch(() => null);
   if (!respuesta.ok || cuerpo === null) {
@@ -69,30 +49,17 @@ pestanas.forEach((tab, i) => {
   });
 });
 
+const social = crearComunidad(api, (error) => {
+  mostrarSesion(null);
+  seleccionar(0, true);
+  estadoCuenta.textContent = error.message;
+});
+
 function mostrarSesion(persona) {
   usuario.textContent = persona?.nombre ?? "";
   autenticacion.hidden = Boolean(persona);
   cuenta.hidden = comunidad.hidden = !persona;
-  lista.replaceChildren();
-  estado.textContent = "";
-}
-
-async function cargarComunidad(persona) {
-  mostrarSesion(persona);
-  estado.textContent = "Cargando recomendaciones…";
-  try {
-    const datos = await api("recomendaciones");
-    lista.replaceChildren(...datos.recomendaciones.map(tarjeta));
-    estado.textContent = datos.recomendaciones.length ? "" : "No hay recomendaciones por ahora.";
-  } catch (error) {
-    if (error.codigo === 401) {
-      mostrarSesion(null);
-      seleccionar(0, true);
-      estadoCuenta.textContent = error.message;
-    } else {
-      estado.textContent = "No pudimos cargar las recomendaciones. Recarga la página para reintentar.";
-    }
-  }
+  return social.mostrarSesion(persona);
 }
 
 let ocupado = true;
@@ -117,7 +84,7 @@ ingreso.addEventListener("submit", (evento) => operar(evento, async () => {
   const datos = await api("autenticacion/ingreso", Object.fromEntries(new FormData(ingreso)));
   localStorage.setItem(clavePruebaSesion, datos.prueba_sesion);
   ingreso.reset();
-  await cargarComunidad(datos.usuario);
+  await mostrarSesion(datos.usuario);
 }));
 registro.addEventListener("submit", (evento) => operar(evento, async () => {
   const datos = Object.fromEntries(new FormData(registro));
@@ -167,7 +134,7 @@ if (location.pathname === "/recuperar" || location.pathname === "/restablecer") 
   try {
     const datos = await api("autenticacion/sesion");
     estadoCuenta.textContent = "";
-    await cargarComunidad(datos.usuario);
+    await mostrarSesion(datos.usuario);
   } catch (error) {
     mostrarSesion(null);
     estadoCuenta.textContent = error.codigo === 401 ? "" : error.message;

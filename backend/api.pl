@@ -6,7 +6,8 @@
 :- use_module(autenticacion).
 :- use_module(recuperacion, [solicitar_recuperacion/3, restablecer_clave/3]).
 :- use_module(base_datos, [leer_grafo/3]).
-:- use_module(motor_logico).
+:- use_module(motor_logico, [recomendar/4]).
+:- use_module(social).
 
 :- http_handler(root('api/autenticacion/registro'), responder(registro), [method(post)]).
 :- http_handler(root('api/autenticacion/ingreso'), responder(ingreso), [method(post)]).
@@ -15,6 +16,12 @@
 :- http_handler(root('api/autenticacion/recuperar'), responder(recuperar), [method(post)]).
 :- http_handler(root('api/autenticacion/restablecer'), responder(restablecer), [method(post)]).
 :- http_handler(root('api/recomendaciones'), responder(recomendaciones), [method(get)]).
+:- http_handler(root('api/personas'), responder(personas), [method(get)]).
+:- http_handler(root('api/perfil'), responder(perfil), [method(get)]).
+:- http_handler(root('api/perfil/editar'), responder(editar_perfil), [method(post)]).
+:- http_handler(root('api/solicitudes'), responder(solicitudes), [method(get)]).
+:- http_handler(root('api/solicitudes/enviar'), responder(enviar_solicitud), [method(post)]).
+:- http_handler(root('api/solicitudes/aceptar'), responder(aceptar_solicitud), [method(post)]).
 
 responder(Accion, Peticion) :-
     format('Cache-Control: no-store~n'),
@@ -66,6 +73,52 @@ respuesta(recomendaciones, Base, Peticion) :-
     leer_grafo(Base, Usuarios, Amistades),
     recomendar(Usuario.id, Usuarios, Amistades, Lista),
     reply_json_dict(_{usuario:Usuario, recomendaciones:Lista}).
+respuesta(personas, Base, Peticion) :-
+    requiere_sesion(Base, Peticion, Usuario),
+    datos_validos((parametro_url(Peticion, q, Texto), normalize_space(string(Q), Texto),
+                   string_length(Q, Largo), between(1, 120, Largo))),
+    buscar_personas(Base, Usuario.id, Q, Personas),
+    reply_json_dict(_{personas:Personas}).
+respuesta(perfil, Base, Peticion) :-
+    requiere_sesion(Base, Peticion, Usuario),
+    datos_validos((parametro_url(Peticion, id, Texto), number_string(Id, Texto), id_valido(Id))),
+    leer_perfil(Base, Usuario.id, Id, Perfil),
+    reply_json_dict(_{perfil:Perfil}).
+respuesta(editar_perfil, Base, Peticion) :-
+    requiere_sesion(Base, Peticion, Usuario),
+    datos_json(Peticion, Datos),
+    datos_validos((dict_pairs(Datos, _, [amigos_publicos-Publico, biografia-Bio]),
+                   memberchk(Publico, [true, false]), string(Bio),
+                   string_length(Bio, Largo), Largo =< 500, \+ sub_string(Bio, _, 1, _, "\u0000"))),
+    editar_perfil(Base, Usuario.id, Bio, Publico),
+    reply_json_dict(_{estado:ok}).
+respuesta(solicitudes, Base, Peticion) :-
+    requiere_sesion(Base, Peticion, Usuario),
+    listar_solicitudes(Base, Usuario.id, Solicitudes),
+    reply_json_dict(_{solicitudes:Solicitudes}).
+respuesta(enviar_solicitud, Base, Peticion) :-
+    requiere_sesion(Base, Peticion, Usuario),
+    id_json(Peticion, destinatario_id, Destino),
+    enviar_solicitud(Base, Usuario.id, Destino, Id),
+    reply_json_dict(_{solicitud_id:Id}, [status(201)]).
+respuesta(aceptar_solicitud, Base, Peticion) :-
+    requiere_sesion(Base, Peticion, Usuario),
+    id_json(Peticion, solicitud_id, Id),
+    aceptar_solicitud(Base, Usuario.id, Id),
+    reply_json_dict(_{estado:ok}).
+
+parametro_url(Peticion, Campo, Texto) :-
+    memberchk(search([Campo=Valor]), Peticion),
+    atom(Valor), atom_string(Valor, Texto).
+
+id_json(Peticion, Campo, Id) :-
+    datos_json(Peticion, Datos),
+    datos_validos((dict_pairs(Datos, _, [Campo-Id]), id_valido(Id))).
+
+id_valido(Id) :- integer(Id), between(1, 9223372036854775807, Id).
+
+datos_validos(Validacion) :-
+    ( call(Validacion) -> true ; throw(error_api(400, "Petición inválida.")) ).
 
 requiere_sesion(Base, Peticion, Usuario) :-
     (   token_peticion(Peticion, Token), usuario_sesion(Base, Token, Usuario)

@@ -12,6 +12,7 @@
     <strong>Pamplona Conecta</strong>
     <div id="cuenta-activa" hidden>
       <span id="usuario"></span>
+      <button id="mi-perfil" type="button">Mi perfil</button>
       <button id="salir" type="button">Cerrar sesión</button>
     </div>
   </header>
@@ -77,8 +78,37 @@
       <p class="etiqueta">Comunidad académica</p>
       <h1>Personas que quizás conozcas</h1>
       <p class="introduccion">Descubre a otras personas a través de tus amigos en común.</p>
+      <form id="form-personas">
+        <label>Buscar por nombre o programa <input name="q" type="search" maxlength="120" required></label>
+        <button type="submit">Buscar personas</button>
+      </form>
+      <p id="estado-busqueda" role="status"></p>
+      <ul id="personas" class="lista-social" aria-label="Resultados de búsqueda"></ul>
+
       <p id="estado" role="status"></p>
-      <ul id="recomendaciones" aria-label="Recomendaciones"></ul>
+      <ul id="recomendaciones" class="lista-social" aria-label="Recomendaciones"></ul>
+
+      <h2>Solicitudes recibidas</h2>
+      <p id="estado-solicitudes" role="status"></p>
+      <ul id="solicitudes" class="lista-social" aria-label="Solicitudes recibidas"></ul>
+
+      <dialog id="dialogo-perfil" aria-labelledby="titulo-perfil">
+        <h2 id="titulo-perfil">Perfil</h2>
+        <div id="contenido-perfil"></div>
+        <form method="dialog"><button>Cerrar</button></form>
+      </dialog>
+      <dialog id="dialogo-amigos" aria-labelledby="titulo-amigos">
+        <h2 id="titulo-amigos">Amigos en común</h2>
+        <div id="contenido-amigos"></div>
+        <form method="dialog"><button>Cerrar</button></form>
+      </dialog>
+      <template id="editor-perfil">
+        <form>
+          <label>Biografía <textarea name="biografia" rows="4" maxlength="500"></textarea></label>
+          <label class="opcion-privacidad"><input name="amigos_publicos" type="checkbox"> Mostrar mi lista de amigos</label>
+          <button type="submit">Guardar perfil</button>
+        </form>
+      </template>
     </section>
   </main>
 </body>

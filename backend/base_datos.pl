@@ -9,11 +9,13 @@
 
 % Una sola consulta lee el grafo desde una instantánea de SQLite.
 leer_grafo(Archivo, Usuarios, Amistades) :-
-    Consulta = "SELECT 'usuario' AS tipo, id, nombre, programa,
+    Consulta = "SELECT 'usuario' AS tipo, u.id, u.nombre, u.programa,
+                       COALESCE(p.biografia, '') AS biografia,
+                       COALESCE(p.amigos_publicos, 1) AS amigos_publicos,
                        NULL AS usuario_a, NULL AS usuario_b
-                FROM usuarios
+                FROM usuarios u LEFT JOIN perfiles p ON p.usuario_id = u.id
                 UNION ALL
-                SELECT 'amistad', NULL, NULL, NULL, usuario_a, usuario_b
+                SELECT 'amistad', NULL, NULL, NULL, NULL, NULL, usuario_a, usuario_b
                 FROM amistades;",
     sqlite_consulta(Archivo, lectura, Consulta, [], Filas),
     separar_filas(Filas, Usuarios, Amistades).
@@ -21,8 +23,8 @@ leer_grafo(Archivo, Usuarios, Amistades) :-
 preparar_esquema(Archivo) :-
     sqlite_consulta(Archivo, lectura, "PRAGMA user_version;", [], [Fila]),
     Version = Fila.user_version,
-    (   Version == 2 -> true
-    ;   memberchk(Version, [0, 1]) -> aplicar_sql(Archivo, 'esquema.sql', [])
+    (   Version == 3 -> true
+    ;   memberchk(Version, [0, 1, 2]) -> aplicar_sql(Archivo, 'esquema.sql', [])
     ;   throw(error(domain_error(version_esquema, Version), _))
     ).
 
@@ -81,8 +83,10 @@ ligar_pares([Nombre-Valor|Resto]) -->
     ligar_pares(Resto).
 
 separar_filas([], [], []).
-separar_filas([Fila|Filas], [usuario(Id, Nombre, Programa)|Usuarios], Amistades) :-
-    _{tipo:"usuario", id:Id, nombre:Nombre, programa:Programa} :< Fila,
+separar_filas([Fila|Filas], [Usuario|Usuarios], Amistades) :-
+    _{tipo:"usuario", id:Id, nombre:Nombre, programa:Programa,
+      biografia:Bio, amigos_publicos:Publicos} :< Fila,
+    Usuario = usuario(Id, Nombre, Programa, Bio, Publicos),
     separar_filas(Filas, Usuarios, Amistades).
 separar_filas([Fila|Filas], Usuarios, [enlace(A, B)|Amistades]) :-
     _{tipo:"amistad", usuario_a:A, usuario_b:B} :< Fila,

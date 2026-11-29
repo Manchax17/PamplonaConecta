@@ -21,8 +21,8 @@ main { max-width: 50rem; margin: 3rem auto; padding: 0 1rem; }
 .etiqueta { color: #9f2537; font-size: 0.9rem; font-weight: 700; }
 h1 { margin: 0; font-size: clamp(1.65rem, 4vw, 2.5rem); }
 .introduccion, #estado { color: #485670; }
-#recomendaciones { display: grid; gap: 1rem; list-style: none; padding: 0; }
-#recomendaciones > li {
+.lista-social { display: grid; gap: 1rem; list-style: none; padding: 0; }
+.lista-social > li {
   padding: 1.25rem;
   border: 1px solid #dce2ec;
   border-radius: 0.75rem;
@@ -30,14 +30,16 @@ h1 { margin: 0; font-size: clamp(1.65rem, 4vw, 2.5rem); }
 }
 h2 { margin: 0; font-size: 1.15rem; }
 h2 + p { margin: 0.25rem 0 0.85rem; color: #485670; }
-summary { color: #9f2537; cursor: pointer; font-weight: 600; }
-summary:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
-details ul { padding-inline-start: 1.4rem; }
+.acciones-sociales { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+dialog { width: min(26rem, 90vw); box-sizing: border-box; border: 1px solid #dce2ec; border-radius: 0.75rem; }
+dialog::backdrop { background: #17274499; }
+.biografia { white-space: pre-wrap; overflow-wrap: anywhere; }
+form .opcion-privacidad { display: flex; align-items: center; }
 
 #estado-cuenta:empty { display: none; }
 #cuenta-activa button { margin-inline-start: 0.5rem; }
 .pestanas { display: flex; gap: 0.5rem; margin-block: 1.25rem; }
-button, input { font: inherit; }
+button, input, textarea { font: inherit; }
 button {
   padding: 0.4rem 0.8rem;
   border: 1px solid #9f2537;
@@ -49,7 +51,7 @@ button {
 button[aria-selected="true"], button[type="submit"] { background: #9f2537; color: white; }
 form { display: grid; gap: 0.75rem; max-width: 24rem; }
 form label { display: grid; gap: 0.25rem; }
-form input { min-width: 0; padding: 0.4rem; border: 1px solid #657694; border-radius: 0.4rem; }
+form :is(input:not([type="checkbox"]), textarea) { min-width: 0; padding: 0.4rem; border: 1px solid #657694; border-radius: 0.4rem; }
 form button { justify-self: start; }
 a { color: #9f2537; }
 .tarjeta-recuperacion {
