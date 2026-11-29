@@ -28,7 +28,7 @@ function nombres(personas, sinPersonas) {
 
 const totalAmigos = (total) => total === 1 ? "1 amigo en común" : `${total} amigos en común`;
 
-export function crearComunidad(api, sesionCaducada) {
+export function crearComunidad(sesionCaducada, revisarSesion) {
   const buscador = porId("form-personas");
   const dialogoPerfil = porId("dialogo-perfil");
   const dialogoAmigos = porId("dialogo-amigos");
@@ -40,20 +40,26 @@ export function crearComunidad(api, sesionCaducada) {
   const cargas = new WeakMap();
   let sesion;
 
-  async function operar(estado, accion, control) {
-    if (!sesion || control?.disabled) return;
-    const {signal} = sesion;
+  async function operar(estado, accion, control, contexto = sesion) {
+    if (!contexto || contexto !== sesion || control?.disabled) return;
+    const {controlador: {signal}, api} = contexto;
     if (control) control.disabled = true;
     try {
       await accion(async (ruta, datos) => {
-        const respuesta = await api(ruta, datos, signal);
+        if (!signal.aborted) revisarSesion();
+        signal.throwIfAborted();
+        const respuesta = await api(ruta, datos, signal).finally(() => {
+          if (!signal.aborted) revisarSesion();
+        });
         signal.throwIfAborted();
         return respuesta;
       });
     } catch (error) {
       if (!signal.aborted) {
         if (error.codigo === 401) sesionCaducada(error);
-        else estado.textContent = error.message;
+        else estado.textContent = estado === secciones[1][1]
+          ? `${error.message} Recarga la página para volver a cargar las recomendaciones.`
+          : error.message;
       }
     } finally {
       if (control && !signal.aborted) control.disabled = false;
@@ -96,6 +102,7 @@ export function crearComunidad(api, sesionCaducada) {
   }
 
   function editar(contenido, perfil, estado) {
+    const contexto = sesion;
     const formulario = porId("editor-perfil").content.firstElementChild.cloneNode(true);
     const {biografia, amigos_publicos: visibilidad} = formulario.elements;
     biografia.value = perfil.biografia;
@@ -107,7 +114,7 @@ export function crearComunidad(api, sesionCaducada) {
         await consultar("perfil/editar", {biografia: biografia.value, amigos_publicos: visibilidad.checked});
         estado.textContent = "Perfil guardado.";
         await recomendaciones();
-      }, evento.submitter);
+      }, evento.submitter, contexto);
     });
     contenido.append(formulario);
   }
@@ -178,9 +185,9 @@ export function crearComunidad(api, sesionCaducada) {
   let yo;
   miPerfil.addEventListener("click", () => verPerfil(yo));
 
-  function mostrarSesion(persona) {
-    sesion?.abort();
-    sesion = persona ? new AbortController() : null;
+  function mostrarSesion(persona, api) {
+    sesion?.controlador.abort();
+    sesion = persona ? {controlador: new AbortController(), api} : null;
     yo = persona?.id;
     buscador.reset();
     buscador.querySelector("button").disabled = false;

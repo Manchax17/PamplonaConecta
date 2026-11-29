@@ -9,14 +9,14 @@ const ingreso = document.querySelector("#form-ingreso");
 const registro = document.querySelector("#form-registro");
 const pestanas = [...document.querySelectorAll('[role="tab"]')];
 const clavePruebaSesion = "pamplona_prueba_sesion";
+const leerPruebaSesion = () => localStorage.getItem(clavePruebaSesion);
 
-async function api(ruta, datos, signal) {
+async function api(ruta, datos, signal, prueba = leerPruebaSesion()) {
   const opciones = datos === undefined ? {headers: {}} : {
     method: "POST",
     headers: {"Content-Type": "application/json", "X-Pamplona-Request": "1"},
     body: JSON.stringify(datos),
   };
-  const prueba = localStorage.getItem(clavePruebaSesion);
   if (prueba) opciones.headers["X-Pamplona-Session"] = prueba;
   const fallo = "No pudimos procesar la petición. Inténtalo de nuevo.";
   const respuesta = await fetch(`/api/${ruta}`, {...opciones, mode: "same-origin", signal})
@@ -49,17 +49,31 @@ pestanas.forEach((tab, i) => {
   });
 });
 
-const social = crearComunidad(api, (error) => {
+const social = crearComunidad((error) => cerrarVista(error.message), revisarSesion);
+let pruebaActiva = null;
+
+function cerrarVista(mensaje) {
   mostrarSesion(null);
   seleccionar(0, true);
-  estadoCuenta.textContent = error.message;
+  estadoCuenta.textContent = mensaje;
+}
+
+const descartarSesion = () => cerrarVista("La sesión cambió en otra pestaña. Recarga la página para continuar.");
+function revisarSesion() {
+  if (pruebaActiva !== null && pruebaActiva !== leerPruebaSesion()) descartarSesion();
+}
+addEventListener("storage", (evento) => {
+  if (evento.storageArea === localStorage && (evento.key === clavePruebaSesion || evento.key === null)) revisarSesion();
 });
 
-function mostrarSesion(persona) {
+function mostrarSesion(persona, prueba) {
+  if (persona && prueba !== leerPruebaSesion()) return descartarSesion();
+  pruebaActiva = persona ? prueba : null;
   usuario.textContent = persona?.nombre ?? "";
   autenticacion.hidden = Boolean(persona);
   cuenta.hidden = comunidad.hidden = !persona;
-  return social.mostrarSesion(persona);
+  // La cabecera usa la prueba de esta vista, incluso si cambia el almacenamiento.
+  return social.mostrarSesion(persona, (ruta, datos, signal) => api(ruta, datos, signal, prueba));
 }
 
 let ocupado = true;
@@ -84,7 +98,7 @@ ingreso.addEventListener("submit", (evento) => operar(evento, async () => {
   const datos = await api("autenticacion/ingreso", Object.fromEntries(new FormData(ingreso)));
   localStorage.setItem(clavePruebaSesion, datos.prueba_sesion);
   ingreso.reset();
-  await mostrarSesion(datos.usuario);
+  await mostrarSesion(datos.usuario, datos.prueba_sesion);
 }));
 registro.addEventListener("submit", (evento) => operar(evento, async () => {
   const datos = Object.fromEntries(new FormData(registro));
@@ -132,9 +146,10 @@ if (location.pathname === "/recuperar" || location.pathname === "/restablecer") 
   mostrarRecuperacion(location.pathname.slice(1));
 } else {
   try {
-    const datos = await api("autenticacion/sesion");
+    const prueba = leerPruebaSesion();
+    const datos = await api("autenticacion/sesion", undefined, undefined, prueba);
     estadoCuenta.textContent = "";
-    await mostrarSesion(datos.usuario);
+    await mostrarSesion(datos.usuario, prueba);
   } catch (error) {
     mostrarSesion(null);
     estadoCuenta.textContent = error.codigo === 401 ? "" : error.message;
