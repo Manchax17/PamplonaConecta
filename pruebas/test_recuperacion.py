@@ -65,6 +65,44 @@ class Recuperacion(unittest.TestCase):
     def restablecer(self, token, clave=NUEVA, **opciones):
         return self.api(RESTABLECER, {"token": token, "clave": clave}, **opciones)[:2]
 
+    def preparar_buzon(self):
+        resultado = subprocess.run(
+            ["swipl", "-q", "-s", str(integracion.RAIZ / "backend" / "recuperacion.pl"),
+             "-g", "current_prolog_flag(argv, [Base]), "
+                   "catch(preparar_buzon(Base, Buzon), error(permission_error(open, private_mailbox, _), _), "
+                   "(writeln(user_error, 'Buzón no privado'), halt(1))), writeln(Buzon), halt",
+             "--", str(self.base)], cwd=self.base.parent, capture_output=True, text=True, timeout=5, umask=0)
+        return resultado.returncode, resultado.stdout, resultado.stderr
+
+    def test_buzon_privado_se_crea_y_se_reutiliza(self):
+        archivo = Path(f"{self.base}.correo.sqlite")
+        esperado = (0, f"{archivo}\n", "")
+        self.assertEqual(self.preparar_buzon(), esperado)
+        inicial = archivo.stat()
+        self.assertEqual(inicial.st_mode & 0o777, 0o600)
+        contenido = archivo.read_bytes()
+        self.assertEqual(self.preparar_buzon(), esperado)
+        self.assertEqual((archivo.stat().st_ino, archivo.stat().st_mode, archivo.read_bytes()),
+                         (inicial.st_ino, inicial.st_mode, contenido))
+
+    def test_buzon_inseguro_no_se_modifica(self):
+        archivo = Path(f"{self.base}.correo.sqlite")
+        archivo.touch()
+        archivo.chmod(0o640)
+        resultado = self.preparar_buzon()
+        self.assertEqual((resultado, archivo.stat().st_mode & 0o777, archivo.stat().st_size),
+                         ((1, "", "Buzón no privado\n"), 0o640, 0))
+
+    def test_buzon_no_sigue_un_enlace_simbolico(self):
+        archivo = Path(f"{self.base}.correo.sqlite")
+        destino = self.base.with_name("destino.sqlite")
+        destino.touch()
+        destino.chmod(0o600)
+        archivo.symlink_to(destino)
+        resultado = self.preparar_buzon()
+        self.assertEqual((resultado, archivo.readlink(), destino.stat().st_mode & 0o777, destino.stat().st_size),
+                         ((1, "", "Buzón no privado\n"), destino, 0o600, 0))
+
     def test_solicitud_generica_y_restablecimiento_de_un_solo_uso(self):
         self.iniciar("--demo")
         otro_cliente = build_opener(HTTPCookieProcessor(CookieJar()))

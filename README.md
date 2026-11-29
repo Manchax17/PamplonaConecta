@@ -32,6 +32,8 @@ El servidor escucha solo en la máquina local. Si el puerto 8093 está ocupado, 
 
 Cada enlace vence tras 15 minutos y se usa una sola vez. Pedir otro enlace invalida el anterior; completar el cambio cierra todas las sesiones de esa cuenta. Usa `--demo` solo en una base de prueba dentro de un directorio bajo tu control. No publiques ni compartas el buzón ni su salida: contiene enlaces activos y no se sirve por HTTP. Sin `--demo` la recuperación está deshabilitada y no se abre el buzón.
 
+El buzón se crea con permisos `0600` (solo lectura y escritura para su propietario). Si ya existe y no es un archivo regular con esos permisos, el modo demo no arranca. Revisa la ruta del buzón: no debe ser un enlace simbólico.
+
 ## Contrato de la API
 
 | Petición | Resultado |
