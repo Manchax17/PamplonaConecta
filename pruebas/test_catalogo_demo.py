@@ -1,4 +1,5 @@
 import errno
+import json
 import os
 import shutil
 import sqlite3
@@ -15,6 +16,7 @@ import test_social as social
 
 
 SCRIPT = integracion.RAIZ / "scripts" / "poblar_red.py"
+CATALOGO = integracion.RAIZ / "datos" / "catalogo-social.json"
 CLAVE = "PamplonaDemo2026!"
 ANA = social.ANA
 LUIS = social.LUIS
@@ -114,6 +116,9 @@ class CatalogoDemo(unittest.TestCase):
 
     def test_rehusa_un_enlace_creado_entre_comprobacion_y_publicacion(self):
         copia, esquema = self.layout_temporal()
+        catalogo = self.raiz / "datos" / CATALOGO.name
+        catalogo.parent.mkdir()
+        shutil.copyfile(CATALOGO, catalogo)
         os.mkfifo(esquema)  # Pausa después de comprobar la ruta, sin simular SQLite ni Prolog.
         sql = (integracion.RAIZ / "backend" / "esquema.sql").read_text(encoding="utf-8")
         salida, ausente = self.raiz / "carrera.sqlite", self.raiz / "no-crear.sqlite"
@@ -143,7 +148,84 @@ class CatalogoDemo(unittest.TestCase):
                          (1, "", f"Error: la salida ya existe; no se sobrescribió nada: {salida}\n"))
         self.assertEqual(salida.readlink(), ausente)
         self.assertFalse(ausente.exists())
-        self.assertEqual(set(self.raiz.iterdir()), {salida, copia.parent, esquema.parent})
+        self.assertEqual(set(self.raiz.iterdir()), {salida, copia.parent, esquema.parent, catalogo.parent})
+
+    def test_catalogo_versionado_coincide_con_la_base_generada(self):
+        self.assertTrue(CATALOGO.is_file(), "Debe versionarse el catálogo social, no una base binaria")
+        datos = json.loads(CATALOGO.read_text(encoding="utf-8"))
+        self.assertEqual(set(datos), {"version", "usuarios", "amistades", "perfiles_privados",
+                                     "reportes", "mensajes", "ocultamientos"})
+        self.assertIs(type(datos["version"]), int)
+        self.assertEqual(datos["version"], 1)
+        base = self.generar()
+        for clave, campos, origen in (
+            ("usuarios", "id nombre programa correo", "usuarios JOIN cuentas ON id = usuario_id ORDER BY id"),
+            ("amistades", "usuario_a usuario_b", "amistades ORDER BY usuario_a, usuario_b"),
+            ("perfiles_privados", "usuario_id", "perfiles WHERE amigos_publicos = 0 ORDER BY usuario_id"),
+            ("reportes", "actor_id destinatario_id motivo comentario", "reportes ORDER BY actor_id, destinatario_id"),
+            ("mensajes", "remitente_id destinatario_id texto enviado_en", "mensajes_directos ORDER BY enviado_en, id"),
+            ("ocultamientos", "actor_id destinatario_id", "ocultamientos ORDER BY actor_id, destinatario_id"),
+        ):
+            with self.subTest(coleccion=clave):
+                columnas = campos.split()
+                filas = self.leer(base, f"SELECT {', '.join(columnas)} FROM {origen}")
+                if clave == "amistades":
+                    esperado = [list(fila) for fila in filas]
+                elif clave == "perfiles_privados":
+                    esperado = [fila[0] for fila in filas]
+                else:
+                    esperado = [dict(zip(columnas, fila)) for fila in filas]
+                self.assertEqual(datos[clave], esperado)
+        self.assertEqual(len(datos["amistades"]), 400)
+        self.assertEqual(datos["ocultamientos"], [])
+
+    def preparar_catalogo(self, version):
+        copia, esquema = self.layout_temporal()
+        shutil.copyfile(integracion.RAIZ / "backend" / esquema.name, esquema)
+        catalogo = self.raiz / "datos" / CATALOGO.name
+        catalogo.parent.mkdir()
+        datos = {
+            "version": version,
+            "usuarios": [{"id": i, "nombre": f"Persona {i}", "programa": "Prueba", "correo": f"p{i}@example.invalid"}
+                         for i in (1, 2, 3)],
+            "amistades": [[1, 2], [2, 3]],
+            "perfiles_privados": [2],
+            "reportes": [{"actor_id": 3, "destinatario_id": 2, "motivo": "otro", "comentario": "De prueba"}],
+            "mensajes": [{"remitente_id": 3, "destinatario_id": 1, "texto": "Hola", "enviado_en": 111}],
+            "ocultamientos": [{"actor_id": 3, "destinatario_id": 1}],
+        }
+        catalogo.write_text(json.dumps(datos), encoding="utf-8")
+        return copia, catalogo
+
+    def test_cli_carga_los_datos_del_catalogo_versionado(self):
+        copia, catalogo = self.preparar_catalogo(1)
+        fuente = catalogo.read_bytes()
+        antes = set(self.raiz.iterdir())
+        base = self.raiz / "alternativa.sqlite"
+        self.assertEqual(self.cli("--salida", base, script=copia), (0, f"Base de demostración creada: {base}\n", ""))
+        self.assertEqual(self.leer(base, "SELECT id, nombre, programa, correo FROM usuarios JOIN cuentas ON id = usuario_id ORDER BY id"),
+                         [(i, f"Persona {i}", "Prueba", f"p{i}@example.invalid") for i in (1, 2, 3)])
+        self.assertEqual(self.leer(base, "SELECT usuario_a, usuario_b FROM amistades ORDER BY 1, 2"), [(1, 2), (2, 3)])
+        self.assertEqual(self.leer(base, "SELECT usuario_id, amigos_publicos FROM perfiles"), [(2, 0)])
+        self.assertEqual(self.leer(base, "SELECT * FROM reportes"), [(3, 2, "otro", "De prueba")])
+        self.assertEqual(self.leer(base, "SELECT remitente_id, destinatario_id, texto, enviado_en FROM mensajes_directos"),
+                         [(3, 1, "Hola", 111)])
+        self.assertEqual(self.leer(base, "SELECT actor_id, destinatario_id FROM ocultamientos"), [(3, 1)])
+        self.assertEqual(catalogo.read_bytes(), fuente)
+        self.assertEqual(set(self.raiz.iterdir()), antes | {base})
+
+    def test_version_no_admitida_no_publica_ni_modifica_bases_previas(self):
+        copia, catalogo = self.preparar_catalogo(2)
+        fuente = catalogo.read_bytes()
+        copias = self.bases_previas()
+        antes = set(self.raiz.iterdir())
+        base = self.raiz / "falla.sqlite"
+        self.assertEqual(self.cli("--salida", base, script=copia),
+                         (1, "", "Error: no se pudo crear la base de demostración: "
+                                 "versión de catálogo social no admitida (se esperaba 1)\n"))
+        self.assertEqual(set(self.raiz.iterdir()), antes)
+        self.assertEqual({p: p.read_bytes() for p in copias}, copias)
+        self.assertEqual(catalogo.read_bytes(), fuente)
 
     def test_datos_semanticos_repetibles_y_grafo_con_anclas(self):
         primera = self.generar()
@@ -173,9 +255,12 @@ class CatalogoDemo(unittest.TestCase):
               for id, nombre in enumerate(("maria", "ana", "luis", "carlos", "natalia"), 1)],
             *[(id, f"demo{id:03}@example.invalid") for id in range(6, 101)],
         ])
-        hashes = self.leer(primera, "SELECT clave_hash FROM cuentas")
-        self.assertEqual(len(set(hashes)), 100)  # Una sal distinta por cuenta; no se comparan bases.
-        self.assertNotIn((CLAVE,), hashes)
+        hashes = "SELECT clave_hash FROM cuentas"
+        sales = set(self.leer(primera, hashes))
+        otras_sales = set(self.leer(segunda, hashes))
+        self.assertEqual((len(sales), len(otras_sales)), (100, 100))
+        self.assertTrue(sales.isdisjoint(otras_sales))
+        self.assertNotIn((CLAVE,), sales | otras_sales)
         self.assertEqual(self.leer(primera, "SELECT count(*) FROM perfiles WHERE amigos_publicos=0"), [(10,)])
         self.assertEqual(self.leer(primera, "SELECT amigos_publicos FROM perfiles WHERE usuario_id=5"), [(0,)])
         reportes = self.leer(primera, "SELECT actor_id, destinatario_id FROM reportes")
@@ -191,6 +276,16 @@ class CatalogoDemo(unittest.TestCase):
             vecinos[b].add(a)
         self.assertEqual(vecinos[1], {2, 3, 5})
         self.assertEqual(vecinos[1] & vecinos[4], {2, 3, 5})
+        programas = {id: programa for id, _, programa in usuarios}
+        privados = {id for (id,) in self.leer(primera, "SELECT usuario_id FROM perfiles WHERE amigos_publicos=0")}
+        for candidato in (18, 88):  # Empate estructural ya presente para 78, sin cambiar anclas.
+            self.assertNotIn(candidato, vecinos[78] | privados)
+            self.assertEqual(programas[candidato], programas[78])
+            self.assertEqual((vecinos[78] & vecinos[candidato]) - privados, {75})
+            self.assertEqual(len(vecinos[candidato] - privados), 7)
+            caminos = [(a, b) for a in vecinos[78] - privados for b in vecinos[a] - (privados | {78})
+                       if b in vecinos[candidato]]
+            self.assertEqual(len(caminos), 8)
         segundo_grado = set().union(*(vecinos[id] for id in vecinos[1]))
         self.assertNotIn(6, vecinos[1] | segundo_grado)
         self.assertTrue({(1, 2), (2, 4), (4, 6)} <= set(filas))

@@ -1,6 +1,6 @@
 # Demostrar privacidad y SPAM sin tocar tu base
 
-Crea una base de prueba con **100 usuarios ficticios**, diez programas, 400 amistades confirmadas y diez listas de amigos privadas. Puedes mostrar las recomendaciones y las bandejas desde el primer inicio de sesión, sin preparar casos a mano.
+Crea una base de prueba con **100 usuarios ficticios**, diez programas, 400 amistades confirmadas y diez listas de amigos privadas. El repositorio incluye los datos en el [catálogo social JSON (versión 1)](../datos/catalogo-social.json), no en una base binaria. Puedes mostrar las recomendaciones y las bandejas desde el primer inicio de sesión, sin preparar casos a mano.
 
 ## 1. Crear y abrir la demo
 
@@ -52,9 +52,12 @@ swipl -q -s backend/diagnostico_sld.pl -- "$base_demo" 1 6
 
 - **Carlos (4):** la traza termina con dos puentes visibles, `2` y `3`. El diagnóstico solo lee el grafo visible y no aplica los filtros posteriores de reportes u ocultamiento; por eso la traza no cambia si María oculta a Carlos.
 - **Vera (6):** «Resultado: sin recomendación lógica.» Existe el camino de tres saltos **María → Ana → Carlos → Vera**, sin camino más corto. La regla actual solo recomienda por amigos en común; este catálogo no añade recomendaciones de tercer grado, reglas de puntuación ni cambios de orden.
+- **Empate de datos para Gael Iglesias (78):** Alba Iglesias (18) y Hugo Iglesias (88) comparten con Gael el programa (Filosofía) y el mismo único puente visible (Gael Faro, 75). Ambos tienen siete vecinos visibles y ocho caminos visibles de tres saltos desde Gael. Este caso permite probar un desempate sin cambiar el guion de María.
 
 ## Qué garantiza el generador
 
 `--salida` es obligatorio. Indica un archivo nuevo dentro de un directorio existente bajo tu control. El script prepara y verifica SQLite en un directorio temporal privado junto a la salida. En Linux publica el archivo completo con un enlace duro atómico, sin reemplazar nada: si la salida ya existe o aparece mientras se genera (incluso como enlace simbólico colgante), se rechaza. Usa un sistema de archivos local que admita enlaces duros.
 
-No se abre ninguna base anterior ni buzón. La base nueva queda con permisos `0600`. Los datos de la demo se reproducen con una semilla fija; SWI-Prolog usa sales nuevas para las contraseñas, por lo que los archivos no son idénticos byte a byte.
+El script lee el catálogo en cada ejecución y carga sus usuarios, amistades, listas privadas, reportes, mensajes y ocultamientos en el esquema normal de SQLite (versión 5). El JSON no incluye contraseñas, hashes, sesiones ni tokens. SWI-Prolog genera localmente un hash con una sal nueva por cuenta y por ejecución: los datos sociales se repiten, pero los archivos no son idénticos byte a byte.
+
+No se abre ninguna base anterior ni buzón. La base nueva queda con permisos `0600`.
