@@ -1,8 +1,8 @@
 # Motor puro de recomendaciones e inspección
 
-`GET /api/recomendaciones` usa `backend/reglas_sociales.pl` para ordenar las tarjetas de la sesión autenticada. Una sola consulta SQLite de lectura obtiene usuarios, amistades, pares de reporte y ocultamientos del espectador. El contexto vive solo durante la petición: al cliente se envía la lista de tarjetas, no el grafo ni los datos de moderación.
+`GET /api/recomendaciones` usa `backend/reglas_sociales.pl` para ordenar las tarjetas de la sesión autenticada. Una sola lectura nativa obtiene una instantánea de usuarios, amistades, pares de reporte y ocultamientos. El motor aplica la visibilidad y los filtros del espectador autenticado. El contexto vive solo durante la petición: al cliente se envía la lista de tarjetas, no el grafo ni los datos de moderación.
 
-Para ejecutar las pruebas del motor sin servicio ni SQLite:
+Para ejecutar las pruebas del motor sin iniciar el servidor:
 
 ```sh
 swipl -q -g run_tests -t halt -s pruebas/reglas_sociales.pl
@@ -24,9 +24,9 @@ La tarjeta conserva `id`, `nombre`, `programa`, `amigos_en_comun` (pares `id`/`n
 
 El veredicto informa el primer impedimento: `espectador_desconocido`, `candidato_desconocido`, `perfil_propio`, `amistad_directa`, `ocultado_por_ti`, `reportado_por_ti`, `cuenta_restringida`, `sin_ruta_visible`. El último no distingue una arista privada de una ausente. Ocultar solo afecta al actor, no suma reportes y no cambia la visibilidad de las aristas. Cinco actores distintos activan el umbral existente; duplicar un reporte no lo acerca. La bandeja SPAM de producción conserva su condición independiente: remitente restringido, sin amistad, con mensaje entrante.
 
-## Traza de cláusulas reales (prevista para T3)
+## Traza de cláusulas reales
 
-El diagnóstico SLD de terminal sigue limitado a las cláusulas originales de segundo grado. La API normal no expone trazas ni veredictos.
+El diagnóstico SLD de terminal proyecta el grafo de una instantánea sin adjuntar ni modificar la base. Sigue limitado a las cláusulas originales de segundo grado. La API normal no expone trazas ni veredictos.
 
 Use `grafo_visible/3` antes de trazar `ruta_deductiva(Visibles, Yo, Id, Ruta)` para IDs fijos del catálogo ficticio. La cláusula de grado 2 usa `motor_logico:sugerencia/4` → `puente/4` → `amigo/3`, con guardas de no repetición. La de grado 3 usa `camino_simple/5`: la cláusula recursiva consume un salto y rechaza vecinos visitados; la base solo unifica con el destino al llegar a cero. El chequeo de amistad directa y el chequeo de visitados contienen negación por fallo finito, no resolución SLD positiva. La ruta no incorpora moderación: muestre por separado el veredicto de `evaluar_candidato/4` y no trate una ruta válida como recomendación suficiente.
 

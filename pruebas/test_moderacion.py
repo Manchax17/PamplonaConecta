@@ -76,6 +76,7 @@ class Moderacion(unittest.TestCase):
         natalia = self.recomendaciones("natalia")
         self.assertEqual([f["id"] for f in natalia], [1, 3, 4])
         self.entrar("maria")
+        antes = self.base.read_bytes()
         for ruta, datos in [(REPORTAR, REPORTE), (OCULTAR, DESTINO)]:
             self.assertEqual(self.social(ruta, datos, usar_prueba=False), social.SIN_SESION)
             self.assertEqual(self.social(ruta, datos, cliente=build_opener()), social.SIN_SESION)
@@ -84,10 +85,13 @@ class Moderacion(unittest.TestCase):
             self.assertEqual(self.social(ruta, {**datos, "actor_id": 2}), social.INVALIDA)
         for datos in [{**REPORTE, "motivo": "ocultar"}, {**REPORTE, "comentario": "x" * 501}]:
             self.assertEqual(self.social(REPORTAR, datos), social.INVALIDA)
-        self.assertEqual(self.recomendaciones("maria"), maria)
         self.assertEqual(self.social(OCULTAR, {"destinatario_id": 1}), (400, {"error": "No puedes ocultarte."}))
+        self.assertEqual(self.base.read_bytes(), antes)
+        self.assertEqual(self.recomendaciones("maria"), maria)
         self.assertEqual(self.social(OCULTAR, DESTINO), (200, {"estado": "ok"}))
+        ocultada = self.base.read_bytes()
         self.assertEqual(self.social(OCULTAR, DESTINO), (200, {"estado": "ok"}))
+        self.assertEqual(self.base.read_bytes(), ocultada)
         self.assertEqual(self.recomendaciones("maria"), maria[1:])
         self.assertEqual(self.recomendaciones("natalia"), natalia)
         self.assertEqual(self.social(REPORTAR, REPORTE), CREADO)

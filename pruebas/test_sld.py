@@ -1,35 +1,26 @@
-import sqlite3
-import subprocess
-import tempfile
 import unittest
-from contextlib import closing
-from pathlib import Path
+
+import fixtures_nativas as nativas
 
 
-RAIZ = Path(__file__).resolve().parents[1]
-USO = "Uso: swipl -q -s backend/diagnostico_sld.pl -- ARCHIVO_SQLITE ID_ESPECTADOR ID_CANDIDATO\n"
+USO = "Uso: swipl -q -s backend/diagnostico_sld.pl -- ARCHIVO_DB ID_ESPECTADOR ID_CANDIDATO\n"
 
 
 class DiagnosticoSLD(unittest.TestCase):
     def setUp(self):
-        directorio = self.enterContext(tempfile.TemporaryDirectory())
-        self.base = Path(directorio) / "demo local.sqlite"
-        with closing(sqlite3.connect(self.base)) as db:
-            for sql in ("demo.sql", "esquema.sql"):
-                db.executescript((RAIZ / "backend" / sql).read_text(encoding="utf-8"))
+        self.base = nativas.base_temporal(self, "demo local.db")
+        nativas.crear_demo(self.base)
 
-    def preparar(self, sql, parametros=()):
-        with closing(sqlite3.connect(self.base)) as db, db:
-            db.execute(sql, parametros)
+    def preparar(self, nombre, extras):
+        hechos = nativas.leer_base(self.base)
+        self.base = self.base.with_name(nombre)
+        nativas.crear_base(self.base, [*hechos, *extras])
 
     def ejecutar(self, *args):
         archivos = {ruta.name: ruta.read_bytes() for ruta in self.base.parent.iterdir()}
-        resultado = subprocess.run(
-            ["swipl", "-q", "-s", "backend/diagnostico_sld.pl", "--", *map(str, args)],
-            cwd=RAIZ, capture_output=True, encoding="utf-8", timeout=5,
-        )
+        resultado = nativas.ejecutar_pl("backend/diagnostico_sld.pl", *args)
         self.assertEqual({ruta.name: ruta.read_bytes() for ruta in self.base.parent.iterdir()}, archivos)
-        return resultado.returncode, resultado.stdout, resultado.stderr
+        return resultado
 
     def traza(self, candidato=4, codigo=0):
         estado, salida, error = self.ejecutar(self.base, 1, candidato)
@@ -59,7 +50,7 @@ class DiagnosticoSLD(unittest.TestCase):
             self.assertNotIn(dato, salida)
 
     def test_amigo_directo_cierra_la_rama_por_sldnf(self):
-        self.preparar("INSERT INTO amistades VALUES (1, 4)")
+        self.preparar("directa.db", [("amistad", 1, 4)])
         salida = self.traza()
         self.comprobar_puentes(salida, [])
         self.assertIn("Unifica: member(enlace(1, 4), grafo_visible)\n", salida)
@@ -68,7 +59,7 @@ class DiagnosticoSLD(unittest.TestCase):
     def test_privacidad_conserva_enlace_propio_pero_excluye_puentes_privados(self):
         for privado, esperados in ((2, [3]), (3, [])):
             with self.subTest(privado=privado):
-                self.preparar("INSERT INTO perfiles VALUES (?, 'Biografía reservada', 0)", (privado,))
+                self.preparar(f"privado-{privado}.db", [("perfil", privado, "Biografía reservada", 0)])
                 salida = self.traza()
                 self.comprobar_puentes(salida, esperados)
                 self.assertIn(f"Unifica: member(enlace(1, {privado}), grafo_visible)\n", salida)
@@ -83,18 +74,18 @@ class DiagnosticoSLD(unittest.TestCase):
                      (self.base, 0, 4), (self.base, 1, -4), (self.base, 1, 2**63)):
             with self.subTest(args=args):
                 self.assertEqual(self.ejecutar(*args), (2, "", USO))
-        for ruta in (self.base.parent, self.base.with_name("no-existe.sqlite")):
-            self.assertEqual(self.ejecutar(ruta, 1, 4), (2, "", "La base SQLite debe ser un archivo local legible.\n"))
+        for ruta in (self.base.parent, self.base.with_name("no-existe.db")):
+            self.assertEqual(self.ejecutar(ruta, 1, 4), (2, "", "La base Prolog debe ser un archivo local legible.\n"))
         for yo, candidato in ((7, 4), (1, 7)):
             self.assertEqual(self.ejecutar(self.base, yo, candidato),
                              (2, "", "Ambos participantes deben existir en la base.\n"))
 
     def test_limite_no_presenta_una_busqueda_parcial_como_completa(self):
-        self.preparar("""WITH RECURSIVE ids(id) AS
-                         (SELECT 6 UNION ALL SELECT id+1 FROM ids WHERE id<205)
-                         INSERT INTO usuarios SELECT id, 'Prueba', 'Prueba' FROM ids""")
-        self.preparar("INSERT INTO amistades SELECT 1, id FROM usuarios WHERE id >= 6")
-        self.preparar("INSERT INTO amistades SELECT 4, id FROM usuarios WHERE id >= 6")
+        ids = range(6, 206)
+        self.preparar("traza-grande.db", [
+            *(("usuario", id_, "Prueba", "Prueba") for id_ in ids),
+            *(("amistad", origen, id_) for origen in (1, 4) for id_ in ids),
+        ])
         salida = self.traza(codigo=3)
         self.assertEqual(salida.splitlines()[-1], "Resultado incompleto: se alcanzó el límite de la traza.")
         self.assertNotIn("Resultado:", salida)

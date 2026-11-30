@@ -1,14 +1,10 @@
-import os
-import sqlite3
-import subprocess
-import tempfile
 import unittest
-from contextlib import ExitStack, closing
+from contextlib import ExitStack
 from http.cookiejar import CookieJar
-from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import HTTPCookieProcessor, build_opener, urlopen
 
+import fixtures_nativas as nativas
 import test_integracion as integracion
 
 
@@ -23,6 +19,7 @@ INVALIDO = (400, {"error": "El enlace de recuperación no es válido o ha vencid
 SIN_SESION = (401, {"error": "Inicia sesión para continuar."})
 SIN_ACCESO = (401, {"error": "Correo o contraseña incorrectos."})
 SIN_DEMO = (503, {"error": "La recuperación solo está disponible en modo demostración."})
+SIN_ENLACE = (1, "", "No hay un enlace vigente para ese correo o no se pudo leer la base.\n")
 
 
 class Recuperacion(unittest.TestCase):
@@ -31,77 +28,61 @@ class Recuperacion(unittest.TestCase):
     leer = integracion.Integracion.leer
 
     def setUp(self):
-        temporal = tempfile.TemporaryDirectory()
-        self.addCleanup(temporal.cleanup)
-        self.base = Path(temporal.name) / "demo.sqlite"
-        integracion.Integracion.crear_demo(self.base)
-        integracion.Integracion.setUp(self)
+        self.base = nativas.base_temporal(self)
+        integracion.Integracion.preparar_cliente(self)
 
     def iniciar(self, *opciones, salida=None):
-        self.url = integracion.Integracion.iniciar(self.base, salida or self.addCleanup, *opciones)
+        self.url = nativas.iniciar(self.base, salida or self.addCleanup, *opciones)
 
-    def buzon(self):
-        archivo = Path(f"{self.base}.correo.sqlite")
-        self.assertEqual(os.stat(archivo).st_mode & 0o777, 0o600)
-        sql = (f"SELECT correo, '{self.url}/restablecer#token=' || token AS enlace "
-               "FROM mensajes WHERE expira > unixepoch();")
-        resultado = subprocess.run(["sqlite3", "-readonly", str(archivo), sql],
-                                   capture_output=True, text=True, check=False)
-        self.assertEqual((resultado.returncode, resultado.stderr), (0, ""))
-        return resultado.stdout
+    def buzon(self, correo=CORREO):
+        return nativas.ejecutar_pl("scripts/leer_buzon.pl", self.base, correo)
 
     def solicitar(self):
         estado, cuerpo, headers = self.api(SOLICITAR, {"correo": f" {CORREO.upper()} "})
         self.assertEqual((estado, cuerpo), ACEPTADA)
         self.assertEqual(headers.get("Cache-Control"), "no-store")
         self.assertNotIn("Set-Cookie", headers)
-        correo = self.buzon()
-        prefijo = f"{CORREO}|{self.url}/restablecer#token="
-        self.assertTrue(correo.startswith(prefijo))
-        token = correo[len(prefijo):].removesuffix("\n")
+        self.assertEqual(self.base.stat().st_mode & 0o777, 0o600)
+        estado, salida, error = self.buzon()
+        token = salida.removesuffix("\n")
+        self.assertEqual((estado, salida, error), (0, f"{token}\n", ""))
         self.assertRegex(token, r"\A[0-9a-f]{64}\Z")
         return token
 
     def restablecer(self, token, clave=NUEVA, **opciones):
         return self.api(RESTABLECER, {"token": token, "clave": clave}, **opciones)[:2]
 
-    def preparar_buzon(self):
-        resultado = subprocess.run(
-            ["swipl", "-q", "-s", str(integracion.RAIZ / "backend" / "recuperacion.pl"),
-             "-g", "current_prolog_flag(argv, [Base]), "
-                   "catch(preparar_buzon(Base, Buzon), error(permission_error(open, private_mailbox, _), _), "
-                   "(writeln(user_error, 'Buzón no privado'), halt(1))), writeln(Buzon), halt",
-             "--", str(self.base)], cwd=self.base.parent, capture_output=True, text=True, timeout=5, umask=0)
-        return resultado.returncode, resultado.stdout, resultado.stderr
-
-    def test_buzon_privado_se_crea_y_se_reutiliza(self):
-        archivo = Path(f"{self.base}.correo.sqlite")
-        esperado = (0, f"{archivo}\n", "")
-        self.assertEqual(self.preparar_buzon(), esperado)
-        inicial = archivo.stat()
+    def test_buzon_privado_se_conserva_en_la_base_tras_reiniciar(self):
+        with ExitStack() as demo:
+            self.iniciar("--demo", salida=demo.callback)
+            token = self.solicitar()
+        inicial = self.base.stat()
         self.assertEqual(inicial.st_mode & 0o777, 0o600)
-        contenido = archivo.read_bytes()
-        self.assertEqual(self.preparar_buzon(), esperado)
-        self.assertEqual((archivo.stat().st_ino, archivo.stat().st_mode, archivo.read_bytes()),
+        contenido = self.base.read_bytes()
+        self.iniciar("--demo")
+        self.assertEqual(self.buzon(), (0, f"{token}\n", ""))
+        self.assertEqual((self.base.stat().st_ino, self.base.stat().st_mode, self.base.read_bytes()),
                          (inicial.st_ino, inicial.st_mode, contenido))
 
-    def test_buzon_inseguro_no_se_modifica(self):
-        archivo = Path(f"{self.base}.correo.sqlite")
-        archivo.touch()
-        archivo.chmod(0o640)
-        resultado = self.preparar_buzon()
-        self.assertEqual((resultado, archivo.stat().st_mode & 0o777, archivo.stat().st_size),
-                         ((1, "", "Buzón no privado\n"), 0o640, 0))
+    def test_base_insegura_no_se_modifica(self):
+        nativas.crear_base(self.base)
+        self.base.chmod(0o640)
+        antes = self.base.read_bytes()
+        self.assertEqual(nativas.arrancar_rechazado(self.base, "--demo"), (1, "", nativas.ERROR_ARRANQUE))
+        self.assertEqual(self.buzon(), SIN_ENLACE)
+        self.assertEqual((self.base.stat().st_mode & 0o777, self.base.read_bytes()), (0o640, antes))
+        self.assertEqual(set(self.base.parent.iterdir()), {self.base})
 
-    def test_buzon_no_sigue_un_enlace_simbolico(self):
-        archivo = Path(f"{self.base}.correo.sqlite")
-        destino = self.base.with_name("destino.sqlite")
-        destino.touch()
-        destino.chmod(0o600)
-        archivo.symlink_to(destino)
-        resultado = self.preparar_buzon()
-        self.assertEqual((resultado, archivo.readlink(), destino.stat().st_mode & 0o777, destino.stat().st_size),
-                         ((1, "", "Buzón no privado\n"), destino, 0o600, 0))
+    def test_base_no_sigue_un_enlace_simbolico(self):
+        destino = self.base.with_name("destino.db")
+        nativas.crear_base(destino)
+        antes = destino.read_bytes()
+        self.base.symlink_to(destino)
+        self.assertEqual(nativas.arrancar_rechazado(self.base, "--demo"), (1, "", nativas.ERROR_ARRANQUE))
+        self.assertEqual(self.buzon(), SIN_ENLACE)
+        self.assertEqual(self.base.readlink(), destino)
+        self.assertEqual((destino.stat().st_mode & 0o777, destino.read_bytes()), (0o600, antes))
+        self.assertEqual(set(self.base.parent.iterdir()), {self.base, destino})
 
     def test_solicitud_generica_y_restablecimiento_de_un_solo_uso(self):
         self.iniciar("--demo")
@@ -111,6 +92,7 @@ class Recuperacion(unittest.TestCase):
         viejo, token = self.solicitar(), self.solicitar()
         self.assertNotEqual(viejo, token)
         correo = self.buzon()
+        antes = self.base.read_bytes()
         estado, cuerpo, headers = self.api(SOLICITAR, {"correo": "ausente@example.org"})
         self.assertEqual((estado, cuerpo), ACEPTADA)
         self.assertEqual(headers.get("Cache-Control"), "no-store")
@@ -124,29 +106,48 @@ class Recuperacion(unittest.TestCase):
         self.assertEqual(self.restablecer(viejo), INVALIDO)
         self.assertEqual(self.restablecer("inválido"), INVALIDO)
         self.assertEqual(self.buzon(), correo)
+        self.assertEqual(self.buzon("ausente@example.org"), SIN_ENLACE)
+        self.assertEqual(self.base.read_bytes(), antes)
         self.assertEqual(self.api(SESION)[:2], (200, {"usuario": {"id": 1, "nombre": "María Fernández"}}))
         self.assertEqual(self.restablecer(token), (200, {"mensaje": "Contraseña restablecida. Ya puedes iniciar sesión."}))
         self.assertEqual(self.api(SESION)[:2], SIN_SESION)
         self.pruebas_sesion[self.url] = otra_sesion["prueba_sesion"]
         self.assertEqual(self.api(SESION, cliente=otro_cliente)[:2], SIN_SESION)
-        self.assertEqual(self.buzon(), "")
+        self.assertEqual(self.buzon(), SIN_ENLACE)
+        restablecida = self.base.read_bytes()
         self.assertEqual(self.restablecer(token, "OtraClave2026!"), INVALIDO)
         self.assertEqual(self.ingresar(CORREO, ANTERIOR)[:2], SIN_ACCESO)
+        self.assertEqual(self.base.read_bytes(), restablecida)
         self.assertEqual(self.ingresar(CORREO, NUEVA)[0], 200)
         for log in self.base.parent.glob("servidor-*.log"):
             self.assertNotIn(token, log.read_text())
             self.assertNotIn(viejo, log.read_text())
 
     def test_enlace_vencido_no_restablece_ni_revoca(self):
+        with ExitStack() as demo:
+            self.iniciar("--demo", salida=demo.callback)
+            estado, sesion, _ = self.ingresar()
+            self.assertEqual(estado, 200)
+            token = self.solicitar()
+        # Expiración coherente en otra base, sin cambiar el reloj ni el snapshot original.
+        original = self.base
+        antes = original.read_bytes()
+        hechos = nativas.leer_base(original)
+        self.assertCountEqual([fila[0] for fila in hechos if fila[0] in ("recuperacion", "buzon_demo")],
+                              ["recuperacion", "buzon_demo"])
+        self.base = original.with_name("vencido.db")
+        nativas.crear_base(self.base, [
+            (*fila[:-1], 1) if fila[0] in ("recuperacion", "buzon_demo") else fila for fila in hechos
+        ])
         self.iniciar("--demo")
-        self.assertEqual(self.ingresar()[0], 200)
-        token = self.solicitar()
-        # Simula el transcurso de los 15 minutos sin esperar ni cambiar el reloj del servidor.
-        with closing(sqlite3.connect(self.base)) as base, base:
-            base.execute("UPDATE recuperaciones SET expira = unixepoch() - 1")
+        self.pruebas_sesion[self.url] = sesion["prueba_sesion"]
+        vencida = self.base.read_bytes()
+        self.assertEqual(self.buzon(), SIN_ENLACE)
         self.assertEqual(self.restablecer(token), INVALIDO)
-        self.assertEqual(self.api(SESION)[0], 200)
+        self.assertEqual(self.api(SESION)[:2], (200, {"usuario": sesion["usuario"]}))
         self.assertEqual(self.ingresar(CORREO, NUEVA)[:2], SIN_ACCESO)
+        self.assertEqual(self.base.read_bytes(), vencida)
+        self.assertEqual(original.read_bytes(), antes)
         self.assertEqual(self.ingresar(CORREO, ANTERIOR)[0], 200)
 
     def test_modo_normal_no_emite_ni_acepta_enlaces(self):
@@ -155,10 +156,13 @@ class Recuperacion(unittest.TestCase):
             token = self.solicitar()
         self.iniciar()
         correo = self.buzon()
+        self.assertEqual(correo, (0, f"{token}\n", ""))
+        antes = self.base.read_bytes()
         self.assertEqual(self.api(SOLICITAR, {"correo": CORREO})[:2], SIN_DEMO)
         self.assertEqual(self.restablecer(token), SIN_DEMO)
         self.assertEqual(self.buzon(), correo)
         self.assertEqual(self.ingresar(CORREO, NUEVA)[:2], SIN_ACCESO)
+        self.assertEqual(self.base.read_bytes(), antes)
         self.assertEqual(self.ingresar(CORREO, ANTERIOR)[0], 200)
 
     def test_modo_normal_conserva_registro_ingreso_sesion_y_salida_sin_buzon(self):
@@ -178,14 +182,19 @@ class Recuperacion(unittest.TestCase):
         self.assertEqual(self.api("autenticacion/salir", {"token": "no se usa"})[:2], (200, {"estado": "ok"}))
         self.assertEqual(self.api(SESION)[:2], SIN_SESION)
         self.assertEqual(self.api(SOLICITAR, {"correo": datos["correo"]})[:2], SIN_DEMO)
-        self.assertFalse(Path(f"{self.base}.correo.sqlite").exists())
+        self.assertEqual(self.buzon(datos["correo"]), SIN_ENLACE)
+        self.assertEqual({ruta.name for ruta in self.base.parent.iterdir() if ruta.suffix != ".log"},
+                         {self.base.name, self.base.name + ".persistencia.lock"})
 
     def test_pantallas_servidas_y_buzon_no_publicado(self):
         self.iniciar("--demo")
         self.assertIn('href="/recuperar"', self.leer("/")[1])
         self.assertIn('id="form-recuperar"', self.leer("/recuperar")[1])
         self.assertIn('id="form-restablecer"', self.leer("/restablecer")[1])
-        with self.assertRaises(HTTPError) as error:
-            urlopen(f"{self.url}/{self.base.name}.correo.sqlite", timeout=2)
-        with error.exception as respuesta:
-            self.assertEqual(respuesta.code, 404)
+        token = self.solicitar()
+        for nombre in (self.base.name, self.base.name + ".persistencia.lock", self.base.name + ".correo.db"):
+            with self.subTest(nombre=nombre), self.assertRaises(HTTPError) as error:
+                urlopen(f"{self.url}/{nombre}", timeout=2)
+            with error.exception as respuesta:
+                self.assertEqual(respuesta.code, 404)
+                self.assertNotIn(token.encode(), respuesta.read())

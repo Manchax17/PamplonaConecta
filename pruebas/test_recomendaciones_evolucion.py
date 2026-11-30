@@ -1,8 +1,8 @@
 import unittest
 from contextlib import ExitStack
 
+import fixtures_nativas as nativas
 import test_catalogo_demo as catalogo
-import test_integracion as integracion
 
 
 class RecomendacionesEvolucion(unittest.TestCase):
@@ -14,7 +14,7 @@ class RecomendacionesEvolucion(unittest.TestCase):
 
     def test_api_autenticada_rankea_por_puntaje_y_desempata_por_id(self):
         with ExitStack() as servidor:
-            self.url = integracion.Integracion.iniciar(self.generar(), servidor.callback)
+            self.url = nativas.iniciar(self.generar(), servidor.callback)
             self.entrar("maria@unipamplona.edu.co", catalogo.MARIA)
             # La ruta no admite otro espectador, aunque se incluya un ID en la URL.
             ruta = "recomendaciones?yo=78"

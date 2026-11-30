@@ -4,16 +4,16 @@ Crea una base de prueba con **100 usuarios ficticios**, diez programas, 400 amis
 
 ## 1. Crear y abrir la demo
 
-Desde la raíz del proyecto, con Python 3 (módulo `sqlite3`), SWI-Prolog y el ejecutable `sqlite3` (3.38 o posterior):
+Desde la raíz del proyecto, con SWI-Prolog en Linux, GNU `sync` y un sistema de archivos local:
 
 ```bash
 directorio_demo="$(mktemp -d)"
-base_demo="$directorio_demo/red-profesor.sqlite"
-python3 scripts/poblar_red.py --salida "$base_demo" &&
+base_demo="$directorio_demo/red-profesor.db"
+swipl -q -s scripts/poblar_red.pl -- --salida "$base_demo" &&
   swipl -q -s backend/servidor.pl -- 8094 "$base_demo"
 ```
 
-Abre <http://127.0.0.1:8094/>. Si el puerto está ocupado, cambia `8094` en el comando y en la URL. Deja el servidor en esa terminal y usa `Ctrl+C` al terminar. **No uses `--demo`:** las cuentas ya tienen contraseña y el arranque normal no abre el buzón local.
+Abre <http://127.0.0.1:8094/>. Si el puerto está ocupado, cambia `8094` en el comando y en la URL. Deja el servidor en esa terminal y usa `Ctrl+C` al terminar. **No uses `--demo`:** las cuentas ya tienen contraseña y el arranque normal no habilita la recuperación local.
 
 La contraseña compartida es **`PamplonaDemo2026!`**, solo para pruebas. Los correos son identificadores de inicio de sesión; los cinco primeros se conservan por compatibilidad y no se usan para enviar correo. No uses datos ni credenciales reales.
 
@@ -49,22 +49,22 @@ En otra terminal, desde la raíz del proyecto, crea una **segunda** base de prue
 
 ```bash
 directorio_inspector="$(mktemp -d)"
-base_inspector="$directorio_inspector/red-inspector.sqlite"
-python3 scripts/poblar_red.py --salida "$base_inspector" &&
+base_inspector="$directorio_inspector/red-inspector.db"
+swipl -q -s scripts/poblar_red.pl -- --salida "$base_inspector" &&
   swipl -q -s backend/servidor.pl -- 8095 "$base_inspector" --inspector
 ```
 
-Inicia sesión como María con la contraseña de prueba anterior en <http://127.0.0.1:8095/>. En el **mismo origen y navegador**, abre directamente <http://127.0.0.1:8095/inspector>. No hay enlace desde la app normal; sin `--inspector` la página, sus archivos y las API de diagnóstico devuelven 404. La cuenta abre el laboratorio: los selectores siempre eligen personas del catálogo ficticio, no de SQLite. El puntaje es el usado para ordenar recomendaciones; el inspector no calcula una posición entre todos los candidatos ni modifica las recomendaciones de la cuenta.
+Inicia sesión como María con la contraseña de prueba anterior en <http://127.0.0.1:8095/>. En el **mismo origen y navegador**, abre directamente <http://127.0.0.1:8095/inspector>. No hay enlace desde la app normal; sin `--inspector` la página, sus archivos y las API de diagnóstico devuelven 404. La cuenta abre el laboratorio: los selectores siempre eligen personas del catálogo ficticio, no de la base de la cuenta. El puntaje es el usado para ordenar recomendaciones; el inspector no calcula una posición entre todos los candidatos ni modifica las recomendaciones de la cuenta.
 
 1. **Una recomendación con prueba.** Con María (1) y Carlos (4), comprueba **24 puntos**, grado **2** y **cuatro rutas** (dos de dos saltos y dos de tres). En el SVG, explora **Primera rama con éxito**, **Primer fallo** y **Primera negación SLDNF**. Selecciona una cláusula con Intro, Espacio o clic para ver la cabeza, la línea y la sustitución registrada. El contador indica cuántos nodos recibidos ves; examina otras alternativas con los botones de paginación y vuelve con **Raíz**. Si el servidor trunca la búsqueda, se avisa: no es un fallo de la meta. El catálogo muestra **24 reglas** por tema.
 2. **Una prueba sin recomendación.** Marca **Alcanzar el umbral de cinco reportes para el candidato** y pulsa **Recalcular**. Carlos deja de recomendarse aunque las mismas cuatro rutas sigan demostradas. Pulsa **Restablecer hipótesis y traza** para volver al caso original.
-3. **Cambiar el grafo solo en memoria.** Marca **Agregar amistad entre espectador y candidato** y recalcula: el motor excluye a Carlos por amistad directa y la prueba no devuelve rutas. Restablece y marca las dos listas privadas: no queda ruta visible. Tras restablecer, puedes probar también quitar ambas amistades Ana–Carlos y Luis–Carlos: la prueba se queda sin rutas. Restablece de nuevo: regresan las cuatro rutas y los 24 puntos, sin cambios en SQLite.
+3. **Cambiar el grafo solo en memoria.** Marca **Agregar amistad entre espectador y candidato** y recalcula: el motor excluye a Carlos por amistad directa y la prueba no devuelve rutas. Restablece y marca las dos listas privadas: no queda ruta visible. Tras restablecer, puedes probar también quitar ambas amistades Ana–Carlos y Luis–Carlos: la prueba se queda sin rutas. Restablece de nuevo: regresan las cuatro rutas y los 24 puntos, sin cambios en la base.
 
-Verifica el laboratorio con `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s pruebas -p test_inspector_sld.py -v` y `node --test --test-reporter=dot pruebas/probar_*.mjs` (Node.js 22). La prueba HTTP comprueba el aislamiento y que simular no cambia la base; la prueba de DOM comprueba los controles y el descarte de respuestas obsoletas.
+Verifica los controles y el descarte de respuestas obsoletas con `node --test --test-reporter=dot pruebas/probar_*.mjs` (Node.js 22).
 
 ## Opcional: seguir la regla SLD en local
 
-Detén el servidor con `Ctrl+C` y ejecuta estos comandos en la misma terminal, donde `base_demo` apunta a la base nueva:
+Usa la ruta `base_demo` que generaste antes. No hace falta detener el servidor para ejecutar el diagnóstico en otra terminal:
 
 ```bash
 swipl -q -s backend/diagnostico_sld.pl -- "$base_demo" 1 4
@@ -76,8 +76,8 @@ swipl -q -s backend/diagnostico_sld.pl -- "$base_demo" 1 6
 
 ## Qué garantiza el generador
 
-`--salida` es obligatorio. Indica un archivo nuevo dentro de un directorio existente bajo tu control. El script prepara y verifica SQLite en un directorio temporal privado junto a la salida. En Linux publica el archivo completo con un enlace duro atómico, sin reemplazar nada: si la salida ya existe o aparece mientras se genera (incluso como enlace simbólico colgante), se rechaza. Usa un sistema de archivos local que admita enlaces duros.
+`--salida` es obligatorio. Indica un archivo nuevo dentro de un directorio existente bajo tu control. El almacenamiento nativo escribe y sincroniza una instantánea privada junto a la salida. En Linux la publica completa mediante un enlace duro atómico, sin reemplazar nada: si la salida ya existe o aparece mientras se genera (incluso como enlace simbólico colgante), se rechaza. Usa un sistema de archivos local que admita enlaces duros.
 
-El script lee el catálogo en cada ejecución y carga sus usuarios, amistades, listas privadas, reportes, mensajes y ocultamientos en el esquema normal de SQLite (versión 5). El JSON no incluye contraseñas, hashes, sesiones ni tokens. SWI-Prolog genera localmente un hash con una sal nueva por cuenta y por ejecución: los datos sociales se repiten, pero los archivos no son idénticos byte a byte.
+El script lee el catálogo en cada ejecución y carga sus usuarios, amistades, listas privadas, reportes, mensajes y ocultamientos como hechos en el formato nativo de la aplicación. El JSON no incluye contraseñas, hashes, sesiones ni tokens. SWI-Prolog genera localmente un hash con una sal nueva por cuenta y por ejecución: los datos sociales se repiten, pero los archivos no son idénticos byte a byte.
 
 No se abre ninguna base anterior ni buzón. La base nueva queda con permisos `0600`.

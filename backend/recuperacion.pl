@@ -1,59 +1,35 @@
-:- module(recuperacion, [preparar_buzon/2, solicitar_recuperacion/3, restablecer_clave/3]).
+:- module(recuperacion,
+          [preparar_buzon/2, solicitar_recuperacion/3, restablecer_clave/3, leer_buzon_demo/5]).
 
 :- use_module(library(crypto), [crypto_password_hash/2]).
-:- use_module(library(error), [permission_error/3]).
-:- use_module(library(filesex), [chmod/2, link_file/3]).
 :- use_module(autenticacion, [correo_normalizado/2, clave_nueva/2, parte_aleatoria/1,
                              parte_token/1, hash_credencial/2]).
-:- use_module(base_datos, [sqlite_consulta/5]).
+:- use_module(persistencia, [con_transaccion/2, hecho/2, agregar/2, quitar/2, leer_archivo/2]).
 
-preparar_buzon(Base, Buzon) :-
-    atom_concat(Base, '.correo.sqlite', Buzon),
-    asegurar_buzon_privado(Buzon),
-    sqlite_consulta(Buzon, escritura,
-        "CREATE TABLE IF NOT EXISTS mensajes (
-             correo TEXT PRIMARY KEY NOT NULL, token TEXT NOT NULL, expira INTEGER NOT NULL
-         );", [], []).
+% Compatibilidad con el arranque: el buzón ya no tiene una ruta independiente.
+preparar_buzon(_, demo).
 
-asegurar_buzon_privado(Buzon) :-
-    (   read_link(Buzon, _, _)
-    ->  permission_error(open, private_mailbox, Buzon)
-    ;   % file_mode_/2 es el stat que usa library(filesex) para chmod/2.
-        catch(files_ex:file_mode_(Buzon, Modo), error(existence_error(file, Buzon), _), Modo = ausente),
-        (   Modo == ausente -> crear_buzon_privado(Buzon)
-        ;   Modo == 0o100600 -> true  % Archivo regular con modo 0600.
-        ;   permission_error(open, private_mailbox, Buzon)
-        )
-    ).
-
-crear_buzon_privado(Buzon) :-
-    file_directory_name(Buzon, Directorio),
-    current_prolog_flag(tmp_dir, Anterior),
-    % SWI crea el temporal con O_EXCL y como máximo 0600, en el mismo sistema de archivos.
-    setup_call_cleanup(set_prolog_flag(tmp_dir, Directorio),
-        tmp_file_stream(Temporal, Flujo, [encoding(binary)]), set_prolog_flag(tmp_dir, Anterior)),
-    setup_call_cleanup(true,
-        ( close(Flujo), chmod(Temporal, 0o600), link_file(Temporal, Buzon, hard) ),
-        delete_file(Temporal)).
-
-solicitar_recuperacion(Base, Buzon, Datos) :-
+solicitar_recuperacion(Base, Modo, Datos) :-
+    exigir_demo(Modo),
     (   correo_normalizado(Datos, Correo)
     ->  true
     ;   throw(error_api(400, "Revisa el correo electrónico."))
     ),
-    parte_aleatoria(Token),
+    parte_aleatoria(Atomo), atom_string(Atomo, Token),
     hash_credencial(Token, Hash),
-    sqlite_consulta(Base, privada,
-        "ATTACH DATABASE @buzon AS correo_demo;
-         BEGIN IMMEDIATE;
-         INSERT OR REPLACE INTO recuperaciones (usuario_id, token_hash, expira)
-         SELECT usuario_id, @hash, unixepoch() + 900 FROM cuentas WHERE correo = @correo;
-         INSERT OR REPLACE INTO correo_demo.mensajes (correo, token, expira)
-         SELECT @correo, @token, expira FROM recuperaciones WHERE token_hash = @hash;
-         COMMIT;",
-        [buzon-Buzon, correo-Correo, hash-Hash, token-Token], []).
+    con_transaccion(Base,
+        (   hecho(Base, cuenta(Id, Correo, _))
+        ->  get_time(Reloj), Expira is floor(Reloj) + 900,
+            quitar(Base, recuperacion(Id, _, _)),
+            quitar(Base, buzon_demo(Correo, _, _)),
+            \+ hecho(Base, recuperacion(_, Hash, _)),
+            agregar(Base, recuperacion(Id, Hash, Expira)),
+            agregar(Base, buzon_demo(Correo, Token, Expira))
+        ;   true  % Misma respuesta y ningún cambio para una cuenta ausente.
+        )).
 
-restablecer_clave(Base, Buzon, Datos) :-
+restablecer_clave(Base, Modo, Datos) :-
+    exigir_demo(Modo),
     (   get_dict(token, Datos, Token), string(Token), parte_token(Token)
     ->  true
     ;   enlace_invalido
@@ -63,21 +39,37 @@ restablecer_clave(Base, Buzon, Datos) :-
     ;   throw(error_api(400, "Revisa la nueva contraseña."))
     ),
     hash_credencial(Token, Hash),
-    crypto_password_hash(Clave, ClaveHash),
-    % Se decide la vigencia una vez, con el cerrojo de escritura ya adquirido.
-    sqlite_consulta(Base, privada,
-        "ATTACH DATABASE @buzon AS correo_demo;
-         BEGIN IMMEDIATE;
-         CREATE TEMP TABLE objetivo AS
-         SELECT usuario_id FROM recuperaciones WHERE token_hash = @hash AND expira > unixepoch();
-         UPDATE cuentas SET clave_hash = @clave_hash WHERE usuario_id IN (SELECT usuario_id FROM objetivo)
-         RETURNING usuario_id;
-         DELETE FROM sesiones WHERE usuario_id IN (SELECT usuario_id FROM objetivo);
-         DELETE FROM correo_demo.mensajes WHERE correo IN
-             (SELECT correo FROM cuentas JOIN objetivo USING (usuario_id));
-         DELETE FROM recuperaciones WHERE usuario_id IN (SELECT usuario_id FROM objetivo);
-         COMMIT;",
-        [buzon-Buzon, hash-Hash, clave_hash-ClaveHash], Filas),
-    ( Filas = [_] -> true ; enlace_invalido ).
+    crypto_password_hash(Clave, ClaveAtomo), atom_string(ClaveAtomo, ClaveHash),
+    con_transaccion(Base,
+        (   get_time(Reloj),
+            (   hecho(Base, recuperacion(Id, Hash, Expira)), Expira > Reloj,
+                hecho(Base, cuenta(Id, Correo, HashAnterior)),
+                hecho(Base, buzon_demo(Correo, Token, Expira))
+            ->  quitar(Base, cuenta(Id, Correo, HashAnterior)),
+                agregar(Base, cuenta(Id, Correo, ClaveHash)),
+                quitar(Base, sesion(_, Id, _)),
+                quitar(Base, recuperacion(Id, _, _)),
+                quitar(Base, buzon_demo(Correo, _, _))
+            ;   enlace_invalido
+            )
+        )).
+
+% Solo para terminal local de confianza en una base de demostración. La lectura
+% no adjunta la base, por lo que también funciona con el servidor activo.
+leer_buzon_demo(Base, Modo, Destinatario, Token, Expira) :-
+    Modo == demo,
+    correo_normalizado(_{correo:Destinatario}, Correo),
+    leer_archivo(Base, Hechos),
+    get_time(Reloj),
+    once(( member(buzon_demo(Correo, Token, Expira), Hechos), Expira > Reloj,
+           parte_token(Token), hash_credencial(Token, Hash),
+           member(cuenta(Id, Correo, _), Hechos),
+           memberchk(recuperacion(Id, Hash, Expira), Hechos) )).
+
+exigir_demo(Modo) :-
+    (   Modo == demo
+    ->  true
+    ;   throw(error_api(503, "La recuperación solo está disponible en modo demostración."))
+    ).
 
 enlace_invalido :- throw(error_api(400, "El enlace de recuperación no es válido o ha vencido.")).

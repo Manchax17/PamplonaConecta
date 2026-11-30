@@ -4,9 +4,8 @@
 :- use_module(library(http/http_error)).
 :- use_module(library(http/thread_httpd)).
 :- use_module(library(http/http_files)).
-:- use_module(base_datos, [preparar_esquema/1]).
-:- use_module(autenticacion, [sembrar_cuentas_demo/1]).
-:- use_module(recuperacion, [preparar_buzon/2]).
+:- use_module(base_datos, [preparar_base/3]).
+:- use_module(persistencia, [cerrar_db/0]).
 :- use_module(api, []).
 
 :- multifile user:file_search_path/2.
@@ -43,18 +42,24 @@ main :-
     current_prolog_flag(argv, Args),
     (   Args = [PuertoTexto, Archivo|Opciones], opcion_arranque(Opciones, Demo, Inspector),
         catch(atom_number(PuertoTexto, Puerto), _, fail), integer(Puerto), between(1, 65535, Puerto)
-    ->  absolute_file_name(Archivo, Base, [access(read)]),
-        preparar_esquema(Base),
-        (   Demo == true
-        ->  preparar_buzon(Base, Buzon), sembrar_cuentas_demo(Base), Modo = buzon(Buzon)
-        ;   Modo = normal
-        ),
-        http_server(despachar(Base, Modo, Inspector, Puerto), [port('127.0.0.1':Puerto)]),
-        format('Pamplona Conecta: http://127.0.0.1:~d/~n', [Puerto]),
-        thread_get_message(detener)
-    ;   format(user_error, 'Uso: swipl -q -s backend/servidor.pl -- PUERTO ARCHIVO_SQLITE [--demo | --inspector]~n', []),
+    ->  setup_call_cleanup(abrir_base(Archivo, Demo, Base),
+                           servir(Base, Demo, Inspector, Puerto), cerrar_db)
+    ;   format(user_error, 'Uso: swipl -q -s backend/servidor.pl -- PUERTO ARCHIVO_DB [--demo | --inspector]~n', []),
         halt(2)
     ).
+
+abrir_base(Archivo, Demo, Base) :-
+    (   catch(preparar_base(Archivo, Demo, Base), _, fail)
+    ->  true
+    ;   format(user_error, 'No se pudo abrir la base Prolog; usa un archivo nativo privado o una ruta nueva.~n', []),
+        halt(1)
+    ).
+
+servir(Base, Demo, Inspector, Puerto) :-
+    ( Demo == true -> Modo = buzon(demo) ; Modo = normal ),
+    http_server(despachar(Base, Modo, Inspector, Puerto), [port('127.0.0.1':Puerto)]),
+    format('Pamplona Conecta: http://127.0.0.1:~d/~n', [Puerto]),
+    thread_get_message(detener).
 
 opcion_arranque([], false, false).
 opcion_arranque(['--demo'], true, false).

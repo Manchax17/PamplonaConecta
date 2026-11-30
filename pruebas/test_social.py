@@ -1,12 +1,11 @@
-import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from http.cookiejar import CookieJar
-from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import HTTPCookieProcessor, build_opener, urlopen
 
+import fixtures_nativas as nativas
 import test_integracion as integracion
 
 
@@ -34,12 +33,9 @@ class Social(unittest.TestCase):
     leer = integracion.Integracion.leer
 
     def setUp(self):
-        temporal = tempfile.TemporaryDirectory()
-        self.addCleanup(temporal.cleanup)
-        base = Path(temporal.name) / "demo.sqlite"
-        integracion.Integracion.crear_demo(base)
-        self.url = integracion.Integracion.iniciar(base, self.addCleanup, "--demo")
-        integracion.Integracion.setUp(self)
+        self.base = nativas.base_temporal(self)
+        self.url = nativas.iniciar(self.base, self.addCleanup, "--demo")
+        integracion.Integracion.preparar_cliente(self)
 
     def entrar(self, nombre):
         self.cliente = build_opener(HTTPCookieProcessor(CookieJar()))
@@ -140,6 +136,7 @@ class Social(unittest.TestCase):
     def test_solicitudes_se_envian_una_vez_sin_crear_amistad(self):
         self.entrar("maria")
         destino = {"destinatario_id": 4}
+        antes = self.base.read_bytes()
         self.assertEqual(self.social("solicitudes", usar_prueba=False), SIN_SESION)
         self.assertEqual(self.social("solicitudes", cliente=build_opener()), SIN_SESION)
         self.assertEqual(self.social(ENVIAR, destino, usar_prueba=False), SIN_SESION)
@@ -153,11 +150,15 @@ class Social(unittest.TestCase):
         self.assertEqual(self.perfil(4)["conexion"], "ninguna")
         self.assertEqual(self.social("solicitudes"), VACIA)
         recomendaciones = self.social("recomendaciones")
+        self.assertEqual(self.base.read_bytes(), antes)
         estado, cuerpo = self.social(ENVIAR, destino)
         solicitud = cuerpo["solicitud_id"]
         self.assertEqual((estado, cuerpo), (201, {"solicitud_id": solicitud}))
         self.assertIsInstance(solicitud, int)
+        self.assertEqual(solicitud, 1)
+        guardada = self.base.read_bytes()
         self.assertEqual(self.social(ENVIAR, destino), CONFLICTO)
+        self.assertEqual(self.base.read_bytes(), guardada)
         self.assertEqual(self.perfil(4)["conexion"], "enviada")
         self.assertEqual(self.social("recomendaciones"), recomendaciones)
         self.assertEqual(self.social("solicitudes"), VACIA)
@@ -187,6 +188,7 @@ class Social(unittest.TestCase):
         self.entrar("carlos")
         entrada = (200, {"solicitudes": [{"id": datos["solicitud_id"], "remitente": MARIA}]})
         self.assertEqual(self.social("solicitudes"), entrada)
+        pendiente = self.base.read_bytes()
         self.assertEqual(self.social(ACEPTAR, datos, usar_prueba=False), SIN_SESION)
         self.assertEqual(self.social(ACEPTAR, datos, cliente=build_opener()), SIN_SESION)
         self.assertEqual(self.social(ACEPTAR, datos, cabecera=False), NO_AUTORIZADA)
@@ -195,6 +197,7 @@ class Social(unittest.TestCase):
         self.assertEqual(self.social("solicitudes"), entrada)
         self.assertEqual(self.perfil(1)["conexion"], "recibida")
         self.assertEqual(self.perfil(4)["amigos"], [ANA, LUIS])
+        self.assertEqual(self.base.read_bytes(), pendiente)
         self.entrar("maria")
         self.assertEqual(self.social("recomendaciones"), recomendaciones)
         self.entrar("carlos")

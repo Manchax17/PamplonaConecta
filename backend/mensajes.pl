@@ -1,85 +1,80 @@
 :- module(mensajes, [listar_conversaciones/4, leer_hilo/5, guardar_mensaje/5]).
 
-:- use_module(base_datos, [sqlite_consulta/5]).
+:- use_module(persistencia, [con_lectura/2, con_transaccion/2, hecho/2,
+                             agregar/2, siguiente_id/3]).
+:- use_module(grafo_nativo, [amistad_entre/3]).
 :- use_module(moderacion, [restringido/1]).
+:- use_module(moderacion, [cantidad_reportes/3]).
 :- use_module(social, [no_hay_persona/0]).
+:- use_module(library(pairs), [group_pairs_by_key/2, pairs_values/2]).
 
 % La amistad y la existencia de entradas son relativas al titular del buzón.
 bandeja(0, 1, Total, spam) :- restringido(Total), !.
 bandeja(_, _, _, principal).
 
 listar_conversaciones(Base, Yo, Conversaciones, TotalSpam) :-
-    number_string(Yo, Titular),
-    sqlite_consulta(Base, lectura,
-        "WITH pares AS (
-             SELECT destinatario_id AS par, id, 0 AS entrante FROM mensajes_directos WHERE remitente_id = @yo
-             UNION ALL
-             SELECT remitente_id, id, 1 FROM mensajes_directos WHERE destinatario_id = @yo
-         ), hilos AS (
-             SELECT par, max(id) AS ultimo, max(entrante) AS entrante FROM pares GROUP BY par
-         )
-         SELECT u.id, u.nombre, m.texto, h.entrante,
-                EXISTS (SELECT 1 FROM amistades WHERE usuario_a = min(u.id, CAST(@yo AS INTEGER))
-                          AND usuario_b = max(u.id, CAST(@yo AS INTEGER))) AS amistad,
-                (SELECT count(DISTINCT actor_id) FROM reportes WHERE destinatario_id = u.id) AS reportes
-         FROM hilos h JOIN usuarios u ON u.id = h.par JOIN mensajes_directos m ON m.id = h.ultimo
-         ORDER BY h.ultimo DESC;",
-        [yo-Titular], Filas),
-    maplist(resumen, Filas, Conversaciones),
-    include(es_spam, Conversaciones, Spam),
-    length(Spam, TotalSpam).
+    con_lectura(Base,
+        ( findall(Par-Mensaje, mensaje_con(Base, Yo, Par, Mensaje), Pares),
+          keysort(Pares, PorPersona), group_pairs_by_key(PorPersona, Grupos),
+          findall(Id-Resumen,
+                  (member(Par-Hilo, Grupos), resumen(Base, Yo, Par, Hilo, Id, Resumen)), Filas) )),
+    keysort(Filas, Asc), reverse(Asc, Desc), pairs_values(Desc, Conversaciones),
+    include(es_spam, Conversaciones, Spam), length(Spam, TotalSpam).
 
-resumen(Fila, _{persona:_{id:Fila.id, nombre:Fila.nombre}, ultimo_texto:Fila.texto, bandeja:Bandeja}) :-
-    bandeja(Fila.amistad, Fila.entrante, Fila.reportes, Bandeja).
+mensaje_con(Base, Yo, Par, mensaje(Id, De, Para, Texto, Enviado)) :-
+    (   De = Yo, Para = Par, hecho(Base, mensaje(Id, De, Para, Texto, Enviado))
+    ;   De = Par, Para = Yo, hecho(Base, mensaje(Id, De, Para, Texto, Enviado))
+    ).
+
+resumen(Base, Yo, Par, Hilo, Id,
+        _{persona:_{id:Par, nombre:Nombre}, ultimo_texto:Texto, bandeja:Bandeja}) :-
+    hecho(Base, usuario(Par, Nombre, _)),
+    max_member(mensaje(Id, _, _, Texto, _), Hilo),
+    bandeja_de_hilo(Base, Yo, Par, Bandeja).
+
+bandeja_de_hilo(Base, Yo, Par, Bandeja) :-
+    ( amistad_entre(Base, Yo, Par) -> Amistad = 1 ; Amistad = 0 ),
+    ( hecho(Base, mensaje(_, Par, Yo, _, _)) -> Entrante = 1 ; Entrante = 0 ),
+    cantidad_reportes(Base, Par, Reportes),
+    bandeja(Amistad, Entrante, Reportes, Bandeja).
 
 es_spam(Conversacion) :- Conversacion.bandeja == spam.
 
 leer_hilo(Base, Yo, Id, Antes, Hilo) :-
-    exigir_otra_persona(Yo, Id),
-    number_string(Yo, Titular), number_string(Id, Par), number_string(Antes, Cursor),
-    sqlite_consulta(Base, lectura,
-        "WITH historial AS (
-             SELECT id, texto, enviado_en, remitente_id = CAST(@yo AS INTEGER) AS propio
-             FROM mensajes_directos
-             WHERE ((remitente_id = @yo AND destinatario_id = @par)
-                 OR (remitente_id = @par AND destinatario_id = @yo))
-               AND (@antes = '0' OR id < @antes)
-             ORDER BY id DESC LIMIT 51
-         )
-         SELECT u.id, u.nombre, h.id AS mensaje_id, h.texto, h.enviado_en, h.propio,
-                EXISTS (SELECT 1 FROM amistades WHERE usuario_a = min(u.id, CAST(@yo AS INTEGER))
-                          AND usuario_b = max(u.id, CAST(@yo AS INTEGER))) AS amistad,
-                EXISTS (SELECT 1 FROM mensajes_directos WHERE remitente_id = u.id AND destinatario_id = @yo) AS entrante,
-                (SELECT count(DISTINCT actor_id) FROM reportes WHERE destinatario_id = u.id) AS reportes
-         FROM usuarios u LEFT JOIN historial h ON 1
-         WHERE u.id = @par ORDER BY h.id DESC;",
-        [yo-Titular, par-Par, antes-Cursor], Filas),
-    ( Filas = [Primera|_] -> true ; no_hay_persona ),
-    bandeja(Primera.amistad, Primera.entrante, Primera.reportes, Bandeja),
-    pagina(Filas, Mensajes, HayAnteriores),
-    Hilo = _{persona:_{id:Primera.id, nombre:Primera.nombre}, bandeja:Bandeja,
+    con_lectura(Base,
+        ( exigir_otra_persona(Yo, Id), exigir_persona(Base, Id, Nombre),
+          bandeja_de_hilo(Base, Yo, Id, Bandeja),
+          findall(Mensaje,
+                  ( mensaje_con(Base, Yo, Id, Mensaje),
+                    Mensaje = mensaje(Clave, _, _, _, _),
+                    ( Antes == 0 -> true ; Clave < Antes ) ), SinOrden) )),
+    sort(1, @>=, SinOrden, Desc),
+    pagina(Desc, Yo, Mensajes, HayAnteriores),
+    Hilo = _{persona:_{id:Id, nombre:Nombre}, bandeja:Bandeja,
              mensajes:Mensajes, hay_anteriores:HayAnteriores}.
 
-pagina([Fila], [], false) :- Fila.mensaje_id == null, !.
-pagina(Filas, Mensajes, HayAnteriores) :-
-    (   length(Pagina, 50), append(Pagina, [_], Filas)
+pagina(Filas, Yo, Mensajes, HayAnteriores) :-
+    (   length(Pagina, 50), append(Pagina, [_|_], Filas)
     ->  HayAnteriores = true
     ;   Pagina = Filas, HayAnteriores = false
     ),
     reverse(Pagina, Ordenadas),
-    maplist(mensaje, Ordenadas, Mensajes).
+    maplist(mensaje(Yo), Ordenadas, Mensajes).
 
-mensaje(Fila, _{id:Fila.mensaje_id, texto:Fila.texto, propio:Propio, enviado_en:Fila.enviado_en}) :-
-    ( Fila.propio == 1 -> Propio = true ; Propio = false ).
+mensaje(Yo, mensaje(Id, Autor, _, Texto, Enviado),
+        _{id:Id, texto:Texto, propio:Propio, enviado_en:Enviado}) :-
+    ( Autor == Yo -> Propio = true ; Propio = false ).
 
 guardar_mensaje(Base, Yo, Id, Texto, Mensaje) :-
-    exigir_otra_persona(Yo, Id),
-    number_string(Yo, Titular), number_string(Id, Par),
-    sqlite_consulta(Base, escritura,
-        "INSERT INTO mensajes_directos (remitente_id, destinatario_id, texto)
-         SELECT @yo, id, @texto FROM usuarios WHERE id = @par RETURNING id;",
-        [yo-Titular, par-Par, texto-Texto], Filas),
-    ( Filas = [Fila] -> Mensaje = Fila.id ; no_hay_persona ).
+    con_transaccion(Base,
+        ( exigir_otra_persona(Yo, Id), exigir_persona(Base, Yo, _), exigir_persona(Base, Id, _),
+          ( string(Texto), string_length(Texto, Largo), between(1, 1000, Largo) -> true
+          ; throw(error_api(400, "Petición inválida.")) ),
+          get_time(Ahora), Enviado is floor(Ahora),
+          siguiente_id(Base, mensajes, Mensaje), agregar(Base, mensaje(Mensaje, Yo, Id, Texto, Enviado)) )).
+
+exigir_persona(Base, Id, Nombre) :-
+    ( hecho(Base, usuario(Id, Nombre, _)) -> true ; no_hay_persona ).
 
 exigir_otra_persona(Yo, Id) :-
     ( Yo == Id -> throw(error_api(400, "No puedes enviarte mensajes.")) ; true ).

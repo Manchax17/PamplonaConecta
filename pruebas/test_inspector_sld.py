@@ -1,16 +1,14 @@
 import hashlib
 import json
-import sqlite3
 import unittest
-from contextlib import closing
-from pathlib import Path
-from tempfile import TemporaryDirectory
+from contextlib import ExitStack
 from urllib.error import HTTPError
 from urllib.request import Request, build_opener, urlopen
 
+import fixtures_nativas as nativas
 import test_integracion as integracion
 
-RAIZ = integracion.RAIZ
+RAIZ = nativas.RAIZ
 
 
 ARBOL = "diagnostico/arbol?espectador_id=1&candidato_id=4"
@@ -34,16 +32,16 @@ class InspectorSLD(unittest.TestCase):
     api, ingresar = integracion.Integracion.api, integracion.Integracion.ingresar
 
     def setUp(self):
-        integracion.Integracion.setUp(self)
-        self.base = Path(self.enterContext(TemporaryDirectory())) / "aislada.sqlite"
-        with closing(sqlite3.connect(self.base)) as db, db:
-            db.executescript((RAIZ / "backend" / "esquema.sql").read_text(encoding="utf-8"))
-            db.executemany("INSERT INTO usuarios VALUES (?, ?, 'Programa local')",
-                           [(1, "Aislado María"), (4, "Aislado Carlos"),
-                            (501, "Aislado Uno"), (502, "Aislado Dos")])
+        integracion.Integracion.preparar_cliente(self)
+        self.base = nativas.base_temporal(self, "aislada.db")
+        nativas.crear_base(self.base, [
+            ("usuario", id_, nombre, "Programa local")
+            for id_, nombre in ((1, "Aislado María"), (4, "Aislado Carlos"),
+                                (501, "Aislado Uno"), (502, "Aislado Dos"))
+        ])
 
-    def iniciar(self, *opciones):
-        self.url = integracion.Integracion.iniciar(self.base, self.addCleanup, *opciones)
+    def iniciar(self, *opciones, salida=None):
+        self.url = nativas.iniciar(self.base, salida or self.addCleanup, *opciones)
 
     def entrar(self):
         registro = {"nombre": "Cuenta Aislada", "programa": "Programa local",
@@ -62,8 +60,8 @@ class InspectorSLD(unittest.TestCase):
 
     def test_apagado_en_arranque_normal_y_demo(self):
         for opciones in ((), ("--demo",)):
-            with self.subTest(opciones=opciones):
-                self.iniciar(*opciones)
+            with self.subTest(opciones=opciones), ExitStack() as servidor:
+                self.iniciar(*opciones, salida=servidor.callback)
                 if not opciones:
                     self.entrar()
                 for ruta, datos in ((ARBOL, None), (REGLAS, None), (SIMULAR, CASO)):
@@ -75,8 +73,8 @@ class InspectorSLD(unittest.TestCase):
                     "/inspector.css": ("text/css", ".arbol"),
                     "/src/inspector.js": ("text/javascript", "pamplona_prueba_sesion")}
         for opciones in ((), ("--demo",), ("--inspector",)):
-            with self.subTest(opciones=opciones):
-                self.iniciar(*opciones)
+            with self.subTest(opciones=opciones), ExitStack() as servidor:
+                self.iniciar(*opciones, salida=servidor.callback)
                 with urlopen(self.url + "/", timeout=3) as respuesta:
                     self.assertEqual(respuesta.status, 200)
                     self.assertNotIn(b"/inspector", respuesta.read())
@@ -122,7 +120,7 @@ class InspectorSLD(unittest.TestCase):
         self.assertEqual(self.api("autenticacion/salir", {})[:2], (200, {"estado": "ok"}))
         self.assertEqual(self.llamar(ARBOL), SIN_SESION)
 
-    def test_catalogo_y_resolucion_reales_no_consultan_la_red_sqlite(self):
+    def test_catalogo_y_resolucion_reales_no_consultan_la_red_aislada(self):
         self.iniciar("--inspector")
         self.entrar()
         estado, datos = self.llamar(REGLAS)

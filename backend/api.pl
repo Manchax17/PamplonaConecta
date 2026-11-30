@@ -5,7 +5,8 @@
 :- use_module(library(http/http_wrapper), [http_send_header/1]).
 :- use_module(autenticacion).
 :- use_module(recuperacion, [solicitar_recuperacion/3, restablecer_clave/3]).
-:- use_module(base_datos, [leer_contexto_recomendaciones/3]).
+:- use_module(grafo_nativo, [leer_contexto_recomendaciones/2]).
+:- use_module(persistencia, [con_lectura/2]).
 :- use_module(reglas_sociales, [recomendar_evolucion/3]).
 :- use_module(social).
 :- use_module(moderacion, [registrar_reporte/5, ocultar_persona/3,
@@ -84,7 +85,7 @@ respuesta(restablecer, Base, Peticion) :-
     reply_json_dict(_{mensaje:"Contraseña restablecida. Ya puedes iniciar sesión."}).
 respuesta(recomendaciones, Base, Peticion) :-
     requiere_sesion(Base, Peticion, Usuario),
-    leer_contexto_recomendaciones(Base, Usuario.id, Contexto),
+    leer_contexto_recomendaciones(Base, Contexto),
     recomendar_evolucion(Contexto, Usuario.id, Lista),
     reply_json_dict(_{usuario:Usuario, recomendaciones:Lista}).
 respuesta(personas, Base, Peticion) :-
@@ -96,8 +97,8 @@ respuesta(personas, Base, Peticion) :-
 respuesta(perfil, Base, Peticion) :-
     requiere_sesion(Base, Peticion, Usuario),
     datos_validos((parametro_url(Peticion, id, Texto), number_string(Id, Texto), id_valido(Id))),
-    leer_perfil(Base, Usuario.id, Id, Datos),
-    cantidad_reportes(Base, Id, Total),
+    con_lectura(Base, (leer_perfil(Base, Usuario.id, Id, Datos),
+                       cantidad_reportes(Base, Id, Total))),
     ( restringido(Total) -> Perfil = Datos.put(restringido, true) ; Perfil = Datos ),
     reply_json_dict(_{perfil:Perfil}).
 respuesta(editar_perfil, Base, Peticion) :-
@@ -240,8 +241,8 @@ exigir_host_local(Peticion) :-
     ;   throw(error_api(403, "Petición no autorizada."))
     ).
 
-exigir_buzon(Peticion, Buzon) :-
-    (   memberchk(modo_demo(Modo), Peticion), Modo = buzon(Buzon)
+exigir_buzon(Peticion, demo) :-
+    (   memberchk(modo_demo(Modo), Peticion), Modo == buzon(demo)
     ->  true
     ;   throw(error_api(503, "La recuperación solo está disponible en modo demostración."))
     ).

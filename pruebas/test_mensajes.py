@@ -1,9 +1,8 @@
-import tempfile
 import unittest
 from contextlib import ExitStack
-from pathlib import Path
 from urllib.request import build_opener
 
+import fixtures_nativas as nativas
 import test_integracion as integracion
 import test_social as social
 import test_moderacion as moderacion
@@ -29,13 +28,10 @@ class Mensajes(unittest.TestCase):
     nueva_cuenta = moderacion.Moderacion.nueva_cuenta
 
     def setUp(self):
-        temporal = tempfile.TemporaryDirectory()
-        self.addCleanup(temporal.cleanup)
-        self.base = Path(temporal.name) / "demo.sqlite"
-        integracion.Integracion.crear_demo(self.base)
+        self.base = nativas.base_temporal(self)
         self.servidor = self.enterContext(ExitStack())
-        self.url = integracion.Integracion.iniciar(self.base, self.servidor.callback, "--demo")
-        integracion.Integracion.setUp(self)
+        self.url = nativas.iniciar(self.base, self.servidor.callback, "--demo")
+        integracion.Integracion.preparar_cliente(self)
 
     def enviar(self, destino, texto):
         estado, cuerpo = self.social(ENVIAR, {"destinatario_id": destino, "texto": texto})
@@ -61,6 +57,7 @@ class Mensajes(unittest.TestCase):
         self.entrar("maria")
         texto = "¿Hola?\n<script>literal</script> — ñ '"
         datos = {"destinatario_id": 4, "texto": texto}
+        inicial_db = self.base.read_bytes()
         for ruta, cuerpo in [(BANDEJA, None), (hilo(4), None), (ENVIAR, datos)]:
             self.assertEqual(self.social(ruta, cuerpo, usar_prueba=False), social.SIN_SESION)
             self.assertEqual(self.social(ruta, cuerpo, cliente=build_opener()), social.SIN_SESION)
@@ -81,6 +78,7 @@ class Mensajes(unittest.TestCase):
         self.assertEqual(self.social(BANDEJA), VACIA)
         self.comprobar_hilo(social.CARLOS, [])
 
+        self.assertEqual(self.base.read_bytes(), inicial_db)
         enviado = self.enviar(4, texto)
         self.assertEqual(enviado, 1)
         self.entrar("ana")
@@ -100,10 +98,13 @@ class Mensajes(unittest.TestCase):
         esperado = [(enviado, texto, True), (recibido, "Te leo", False)]
         previo = self.comprobar_hilo(social.CARLOS, esperado)
         self.comprobar_hilo(social.ANA, [])
+        guardada = self.base.read_bytes()
         self.servidor.close()
-        self.url = integracion.Integracion.iniciar(self.base, self.addCleanup)
+        self.url = nativas.iniciar(self.base, self.addCleanup)
+        self.assertEqual(self.base.read_bytes(), guardada)
         self.entrar("maria")
         self.assertEqual(self.comprobar_hilo(social.CARLOS, esperado), previo)
+        self.assertEqual(self.enviar(4, "Después del reinicio"), recibido + 1)
 
     def test_cuatro_cinco_solo_saliente_y_amistad_confirmada(self):
         self.entrar("carlos")

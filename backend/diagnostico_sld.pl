@@ -1,6 +1,7 @@
 :- module(diagnostico_sld, [main/0]).
 
-:- use_module(base_datos, [leer_grafo/3]).
+:- use_module(persistencia, [leer_archivo/2]).
+:- use_module(grafo_nativo, [contexto_de_hechos/2]).
 :- use_module(motor_logico, [amistades_visibles/4]).
 :- use_module(library(dif), [dif/2]).
 :- use_module(library(lists), [member/2]).
@@ -10,7 +11,7 @@ main :-
     current_prolog_flag(argv, Args),
     (   Args = [Archivo, A, B], id_decimal(A, Yo), id_decimal(B, Candidato)
     ->  true
-    ;   error_cli(2, 'Uso: swipl -q -s backend/diagnostico_sld.pl -- ARCHIVO_SQLITE ID_ESPECTADOR ID_CANDIDATO')
+    ;   error_cli(2, 'Uso: swipl -q -s backend/diagnostico_sld.pl -- ARCHIVO_DB ID_ESPECTADOR ID_CANDIDATO')
     ),
     cargar_grafo(Archivo, Yo, Candidato, Visibles),
     format('Consulta SLD: sugerencia(grafo_visible, ~d, ~d, Puente)~n', [Yo, Candidato]),
@@ -25,11 +26,12 @@ digito(Codigo) :- between(0'0, 0'9, Codigo).
 cargar_grafo(Archivo, Yo, Candidato, Visibles) :-
     (   absolute_file_name(Archivo, Base, [access(read), file_errors(fail)]), exists_file(Base)
     ->  true
-    ;   error_cli(2, 'La base SQLite debe ser un archivo local legible.')
+    ;   error_cli(2, 'La base Prolog debe ser un archivo local legible.')
     ),
-    (   catch(leer_grafo(Base, Usuarios, Amistades), _, fail)
+    (   catch((leer_archivo(Base, Hechos),
+               contexto_de_hechos(Hechos, contexto(Usuarios, Amistades, _, _))), _, fail)
     ->  true
-    ;   error_cli(1, 'No se pudo leer el grafo SQLite de la demo.')
+    ;   error_cli(1, 'No se pudo leer el grafo Prolog de la demo.')
     ),
     (   memberchk(usuario(Yo, _, _, _, _), Usuarios), memberchk(usuario(Candidato, _, _, _, _), Usuarios)
     ->  true

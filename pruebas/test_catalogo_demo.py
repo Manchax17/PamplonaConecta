@@ -1,22 +1,25 @@
-import errno
 import json
 import os
 import shutil
-import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
-from contextlib import ExitStack, closing
+from collections import defaultdict
+from contextlib import ExitStack
 from pathlib import Path
 
+import fixtures_nativas as nativas
 import test_integracion as integracion
 import test_social as social
 
 
-SCRIPT = integracion.RAIZ / "scripts" / "poblar_red.py"
-CATALOGO = integracion.RAIZ / "datos" / "catalogo-social.json"
+SCRIPT = nativas.RAIZ / "scripts" / "poblar_red.pl"
+CATALOGO = nativas.RAIZ / "datos" / "catalogo-social.json"
+MODULOS = ("semillas.pl", "catalogo_ficticio.pl", "autenticacion.pl", "grafo_nativo.pl", "persistencia.pl")
+USO = "Uso: swipl -q -s scripts/poblar_red.pl -- --salida ARCHIVO_DB\n"
+INVALIDO = (1, "", "Error: el catálogo social es inválido o no es de versión 1.\n")
 CLAVE = "PamplonaDemo2026!"
 ANA = social.ANA
 LUIS = social.LUIS
@@ -39,52 +42,74 @@ class CatalogoDemo(unittest.TestCase):
     def setUp(self):
         self.raiz = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
-    def cli(self, *args, script=SCRIPT, **entorno):
-        proceso = subprocess.run([sys.executable, str(script), *map(str, args)], cwd=self.raiz,
-                                 env={**os.environ, "LC_ALL": "C", **entorno},
-                                 capture_output=True, text=True, encoding="utf-8", timeout=45)
-        return proceso.returncode, proceso.stdout, proceso.stderr
+    def cli(self, *args, script=SCRIPT, entorno=None):
+        return nativas.ejecutar_pl(script, *args, entorno=entorno, timeout=45)
 
-    def generar(self, nombre="red de prueba.sqlite"):
+    def generar(self, nombre="red de prueba.db"):
         base = self.raiz / nombre
         self.assertEqual(self.cli("--salida", base), (0, f"Base de demostración creada: {base}\n", ""))
         self.assertEqual(base.stat().st_mode & 0o777, 0o600)
         return base
 
-    def leer(self, base, sql):
-        with closing(sqlite3.connect(base.as_uri() + "?mode=ro", uri=True)) as conexion:
-            return conexion.execute(sql).fetchall()
+    def hechos(self, base):
+        colecciones = defaultdict(list)
+        for tipo, *campos in nativas.leer_base(base):
+            colecciones[tipo].append(tuple(campos))
+        return colecciones
+
+    def proyeccion_catalogo(self, hechos):
+        correos = {id_: correo for id_, correo, _ in hechos["cuenta"]}
+        return {
+            "usuarios": [
+                {"id": id_, "nombre": nombre, "programa": programa, "correo": correos[id_]}
+                for id_, nombre, programa in sorted(hechos["usuario"])
+            ],
+            "amistades": [list(par) for par in sorted(hechos["amistad"])],
+            "perfiles_privados": sorted(id_ for id_, _, publico in hechos["perfil"] if publico == 0),
+            "reportes": [
+                {"actor_id": a, "destinatario_id": b, "motivo": motivo, "comentario": comentario}
+                for a, b, motivo, comentario in sorted(hechos["reporte"])
+            ],
+            "mensajes": [
+                {"remitente_id": a, "destinatario_id": b, "texto": texto, "enviado_en": envio}
+                for _, a, b, texto, envio in sorted(hechos["mensaje"], key=lambda m: (m[-1], m[0]))
+            ],
+            "ocultamientos": [
+                {"actor_id": a, "destinatario_id": b} for a, b in sorted(hechos["oculto"])
+            ],
+        }
 
     def bases_previas(self):
         copias = {}
-        for nombre in ("demo.sqlite", "demo.sqlite.correo.sqlite"):
+        for id_, nombre in enumerate(("demo.db", "preexistente.db"), 1):
             ruta = self.raiz / nombre
-            with closing(sqlite3.connect(ruta)) as conexion, conexion:
-                conexion.execute("CREATE TABLE intacto (valor TEXT)")
-                conexion.execute("INSERT INTO intacto VALUES (?)", (nombre,))
+            nativas.crear_base(ruta, [("usuario", id_, nombre, "Intacto")])
             copias[ruta] = ruta.read_bytes()
         return copias
 
     def test_salida_es_obligatoria(self):
-        self.assertEqual(self.cli(), (2, "", "usage: poblar_red.py [-h] --salida SALIDA\n"
-                                      "poblar_red.py: error: the following arguments are required: --salida\n"))
+        self.assertEqual(self.cli(), (2, "", USO))
         self.assertEqual(list(self.raiz.iterdir()), [])
 
+    @staticmethod
+    def salida_ocupada(ruta):
+        return (1, "", f"Error: la salida ya existe; no se sobrescribió nada: {ruta}\n")
+
     def test_no_reemplaza_bases_directorios_ni_enlaces(self):
+        copia, _ = self.preparar_catalogo(1)
         copias = self.bases_previas()
         base, _ = copias
-        enlace = self.raiz / "enlace.sqlite"
+        enlace = self.raiz / "enlace.db"
         enlace.symlink_to(base)
-        ausente = self.raiz / "no-crear.sqlite"
-        colgante = self.raiz / "colgante.sqlite"
+        ausente = self.raiz / "no-crear.db"
+        colgante = self.raiz / "colgante.db"
         colgante.symlink_to(ausente)
-        directorio = self.raiz / "directorio.sqlite"
+        directorio = self.raiz / "directorio.db"
         directorio.mkdir()
         antes = set(self.raiz.iterdir())
-        for ruta in sorted(antes):
+        for ruta in [*copias, enlace, colgante, directorio]:
             with self.subTest(ruta=ruta.name):
-                self.assertEqual(self.cli("--salida", ruta),
-                                 (1, "", f"Error: la salida ya existe; no se sobrescribió nada: {ruta}\n"))
+                self.assertEqual(self.cli("--salida", ruta, script=copia), self.salida_ocupada(ruta))
                 self.assertEqual(set(self.raiz.iterdir()), antes)
                 self.assertEqual({p: p.read_bytes() for p in copias}, copias)
                 self.assertEqual(enlace.readlink(), base)
@@ -92,63 +117,69 @@ class CatalogoDemo(unittest.TestCase):
                 self.assertFalse(ausente.exists())
                 self.assertEqual(list(directorio.iterdir()), [])
 
-    def test_fallo_de_dependencia_no_publica_ni_deja_temporales(self):
-        base = self.raiz / "falla.sqlite"
-        self.assertEqual(self.cli("--salida", base, PATH=str(self.raiz)),
-                         (1, "", "Error: se necesita SWI-Prolog (swipl) para generar las credenciales.\n"))
-        self.assertEqual(list(self.raiz.iterdir()), [])
+    def herramienta_sync(self, codigo):
+        binarios = self.raiz / "binarios"
+        binarios.mkdir()
+        sync = binarios / "sync"
+        sync.write_text(f"#!{sys.executable}\n{codigo}", encoding="utf-8")
+        sync.chmod(0o700)
+        return {**os.environ, "PATH": f"{binarios}{os.pathsep}{os.environ['PATH']}"}
 
-    def layout_temporal(self):
-        copia = self.raiz / "scripts" / SCRIPT.name
-        copia.parent.mkdir()
-        shutil.copyfile(SCRIPT, copia)
-        esquema = self.raiz / "backend" / "esquema.sql"
-        esquema.parent.mkdir()
-        return copia, esquema
+    def test_fallo_de_sincronizacion_no_publica_ni_deja_temporales(self):
+        copia, _ = self.preparar_catalogo(1)
+        entorno = self.herramienta_sync("raise SystemExit(1)\n")
+        base = self.raiz / "falla.db"
+        antes = set(self.raiz.iterdir())
+        self.assertEqual(self.cli("--salida", base, script=copia, entorno=entorno),
+                         (1, "", f"Error: no se pudo crear la base de demostración: {base}\n"))
+        self.assertEqual(set(self.raiz.iterdir()), antes)
 
-    def test_esquema_invalido_no_publica_ni_deja_temporales(self):
-        copia, esquema = self.layout_temporal()
-        esquema.write_text("CREATE TABL invalida;", encoding="utf-8")
-        base = self.raiz / "falla.sqlite"
-        self.assertEqual(self.cli("--salida", base, script=copia),
-                         (1, "", 'Error: no se pudo crear la base de demostración: near "TABL": syntax error\n'))
-        self.assertEqual(set(self.raiz.iterdir()), {copia.parent, esquema.parent})
+    def test_catalogo_malformado_no_publica_ni_deja_temporales(self):
+        copia, catalogo = self.preparar_catalogo(1)
+        fuente = '{"version":'
+        catalogo.write_text(fuente, encoding="utf-8")
+        antes = set(self.raiz.iterdir())
+        self.assertEqual(self.cli("--salida", self.raiz / "falla.db", script=copia), INVALIDO)
+        self.assertEqual(set(self.raiz.iterdir()), antes)
+        self.assertEqual(catalogo.read_text(encoding="utf-8"), fuente)
 
     def test_rehusa_un_enlace_creado_entre_comprobacion_y_publicacion(self):
-        copia, esquema = self.layout_temporal()
-        catalogo = self.raiz / "datos" / CATALOGO.name
-        catalogo.parent.mkdir()
-        shutil.copyfile(CATALOGO, catalogo)
-        os.mkfifo(esquema)  # Pausa después de comprobar la ruta, sin simular SQLite ni Prolog.
-        sql = (integracion.RAIZ / "backend" / "esquema.sql").read_text(encoding="utf-8")
-        salida, ausente = self.raiz / "carrera.sqlite", self.raiz / "no-crear.sqlite"
-        with subprocess.Popen([sys.executable, str(copia), "--salida", str(salida)], cwd=self.raiz,
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              text=True, encoding="utf-8") as proceso:
+        copia, _ = self.preparar_catalogo(1)
+        salida, ausente = self.raiz / "carrera.db", self.raiz / "no-crear.db"
+        listo, continuar = self.raiz / "listo", self.raiz / "continuar"
+        sync_real = shutil.which("sync")
+        self.assertIsNotNone(sync_real)
+        # Pausa después de preparar el snapshot, justo antes de publicar por enlace duro.
+        entorno = self.herramienta_sync(f"""import os, sys, time
+from pathlib import Path
+Path({str(listo)!r}).touch()
+limite = time.monotonic() + 10
+while not Path({str(continuar)!r}).exists():
+    if time.monotonic() >= limite:
+        raise SystemExit(1)
+    time.sleep(0.01)
+os.execv({sync_real!r}, [{sync_real!r}, *sys.argv[1:]])
+""")
+        antes = set(self.raiz.iterdir())
+        with subprocess.Popen(nativas.comando_pl(copia, "--salida", salida), cwd=self.raiz, env=entorno,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8") as proceso:
             try:
                 limite = time.monotonic() + 5
-                while True:
-                    try:
-                        fd = os.open(esquema, os.O_WRONLY | os.O_NONBLOCK)
-                        break
-                    except OSError as error:
-                        if error.errno != errno.ENXIO or time.monotonic() >= limite or proceso.poll() is not None:
-                            raise
-                        time.sleep(0.01)
-                with os.fdopen(fd, "w", encoding="utf-8") as entrada:
-                    os.set_blocking(fd, True)
-                    salida.symlink_to(ausente)
-                    entrada.write(sql)
-                stdout, stderr = proceso.communicate(timeout=45)
+                while not listo.exists() and proceso.poll() is None and time.monotonic() < limite:
+                    time.sleep(0.01)
+                self.assertTrue(listo.exists(), "La publicación no llegó a la sincronización")
+                salida.symlink_to(ausente)
+                continuar.touch()
+                stdout, stderr = proceso.communicate(timeout=5)
             finally:
                 if proceso.poll() is None:
+                    continuar.touch()
                     proceso.kill()
                     proceso.communicate()
-        self.assertEqual((proceso.returncode, stdout, stderr),
-                         (1, "", f"Error: la salida ya existe; no se sobrescribió nada: {salida}\n"))
+        self.assertEqual((proceso.returncode, stdout, stderr), self.salida_ocupada(salida))
         self.assertEqual(salida.readlink(), ausente)
         self.assertFalse(ausente.exists())
-        self.assertEqual(set(self.raiz.iterdir()), {salida, copia.parent, esquema.parent, catalogo.parent})
+        self.assertEqual(set(self.raiz.iterdir()), antes | {salida, listo, continuar})
 
     def test_catalogo_versionado_coincide_con_la_base_generada(self):
         self.assertTrue(CATALOGO.is_file(), "Debe versionarse el catálogo social, no una base binaria")
@@ -157,31 +188,19 @@ class CatalogoDemo(unittest.TestCase):
                                      "reportes", "mensajes", "ocultamientos"})
         self.assertIs(type(datos["version"]), int)
         self.assertEqual(datos["version"], 1)
-        base = self.generar()
-        for clave, campos, origen in (
-            ("usuarios", "id nombre programa correo", "usuarios JOIN cuentas ON id = usuario_id ORDER BY id"),
-            ("amistades", "usuario_a usuario_b", "amistades ORDER BY usuario_a, usuario_b"),
-            ("perfiles_privados", "usuario_id", "perfiles WHERE amigos_publicos = 0 ORDER BY usuario_id"),
-            ("reportes", "actor_id destinatario_id motivo comentario", "reportes ORDER BY actor_id, destinatario_id"),
-            ("mensajes", "remitente_id destinatario_id texto enviado_en", "mensajes_directos ORDER BY enviado_en, id"),
-            ("ocultamientos", "actor_id destinatario_id", "ocultamientos ORDER BY actor_id, destinatario_id"),
-        ):
-            with self.subTest(coleccion=clave):
-                columnas = campos.split()
-                filas = self.leer(base, f"SELECT {', '.join(columnas)} FROM {origen}")
-                if clave == "amistades":
-                    esperado = [list(fila) for fila in filas]
-                elif clave == "perfiles_privados":
-                    esperado = [fila[0] for fila in filas]
-                else:
-                    esperado = [dict(zip(columnas, fila)) for fila in filas]
-                self.assertEqual(datos[clave], esperado)
+        generado = self.proyeccion_catalogo(self.hechos(self.generar()))
+        self.assertEqual(datos, {"version": 1, **generado})
         self.assertEqual(len(datos["amistades"]), 400)
         self.assertEqual(datos["ocultamientos"], [])
 
     def preparar_catalogo(self, version):
-        copia, esquema = self.layout_temporal()
-        shutil.copyfile(integracion.RAIZ / "backend" / esquema.name, esquema)
+        copia = self.raiz / "scripts" / SCRIPT.name
+        copia.parent.mkdir()
+        shutil.copyfile(SCRIPT, copia)
+        backend = self.raiz / "backend"
+        backend.mkdir()
+        for modulo in MODULOS:
+            shutil.copyfile(nativas.RAIZ / "backend" / modulo, backend / modulo)
         catalogo = self.raiz / "datos" / CATALOGO.name
         catalogo.parent.mkdir()
         datos = {
@@ -201,16 +220,12 @@ class CatalogoDemo(unittest.TestCase):
         copia, catalogo = self.preparar_catalogo(1)
         fuente = catalogo.read_bytes()
         antes = set(self.raiz.iterdir())
-        base = self.raiz / "alternativa.sqlite"
+        base = self.raiz / "alternativa.db"
         self.assertEqual(self.cli("--salida", base, script=copia), (0, f"Base de demostración creada: {base}\n", ""))
-        self.assertEqual(self.leer(base, "SELECT id, nombre, programa, correo FROM usuarios JOIN cuentas ON id = usuario_id ORDER BY id"),
-                         [(i, f"Persona {i}", "Prueba", f"p{i}@example.invalid") for i in (1, 2, 3)])
-        self.assertEqual(self.leer(base, "SELECT usuario_a, usuario_b FROM amistades ORDER BY 1, 2"), [(1, 2), (2, 3)])
-        self.assertEqual(self.leer(base, "SELECT usuario_id, amigos_publicos FROM perfiles"), [(2, 0)])
-        self.assertEqual(self.leer(base, "SELECT * FROM reportes"), [(3, 2, "otro", "De prueba")])
-        self.assertEqual(self.leer(base, "SELECT remitente_id, destinatario_id, texto, enviado_en FROM mensajes_directos"),
-                         [(3, 1, "Hola", 111)])
-        self.assertEqual(self.leer(base, "SELECT actor_id, destinatario_id FROM ocultamientos"), [(3, 1)])
+        hechos = self.hechos(base)
+        self.assertEqual({"version": 1, **self.proyeccion_catalogo(hechos)}, json.loads(fuente))
+        self.assertEqual(hechos["perfil"], [(2, "Perfil ficticio con lista de amigos privada.", 0)])
+        self.assertEqual(hechos["mensaje"], [(1, 3, 1, "Hola", 111)])
         self.assertEqual(catalogo.read_bytes(), fuente)
         self.assertEqual(set(self.raiz.iterdir()), antes | {base})
 
@@ -219,29 +234,25 @@ class CatalogoDemo(unittest.TestCase):
         fuente = catalogo.read_bytes()
         copias = self.bases_previas()
         antes = set(self.raiz.iterdir())
-        base = self.raiz / "falla.sqlite"
-        self.assertEqual(self.cli("--salida", base, script=copia),
-                         (1, "", "Error: no se pudo crear la base de demostración: "
-                                 "versión de catálogo social no admitida (se esperaba 1)\n"))
+        base = self.raiz / "falla.db"
+        self.assertEqual(self.cli("--salida", base, script=copia), INVALIDO)
         self.assertEqual(set(self.raiz.iterdir()), antes)
         self.assertEqual({p: p.read_bytes() for p in copias}, copias)
         self.assertEqual(catalogo.read_bytes(), fuente)
 
     def test_datos_semanticos_repetibles_y_grafo_con_anclas(self):
         primera = self.generar()
-        segunda = self.generar("otra.sqlite")
-        for tabla in ("usuarios", "amistades", "perfiles", "reportes", "mensajes_directos",
-                      "solicitudes", "ocultamientos", "sesiones", "recuperaciones", "sqlite_sequence"):
-            with self.subTest(tabla=tabla):
-                sql = f"SELECT * FROM {tabla} ORDER BY 1, 2"
-                self.assertEqual(self.leer(primera, sql), self.leer(segunda, sql))
-        cuentas = "SELECT usuario_id, correo FROM cuentas ORDER BY usuario_id"
-        self.assertEqual(self.leer(primera, cuentas), self.leer(segunda, cuentas))
+        segunda = self.generar("otra.db")
+        hechos, otros = self.hechos(primera), self.hechos(segunda)
+        self.assertEqual(set(hechos), {"usuario", "cuenta", "amistad", "perfil", "reporte", "mensaje"})
+        self.assertEqual(set(otros), set(hechos))
+        for tipo in set(hechos) - {"cuenta"}:
+            with self.subTest(tipo=tipo):
+                self.assertCountEqual(hechos[tipo], otros[tipo])
+        cuentas = sorted((id_, correo) for id_, correo, _ in hechos["cuenta"])
+        self.assertEqual(cuentas, sorted((id_, correo) for id_, correo, _ in otros["cuenta"]))
         self.assertEqual(set(self.raiz.iterdir()), {primera, segunda})
-        self.assertEqual(self.leer(primera, "PRAGMA user_version"), [(5,)])
-        self.assertEqual(self.leer(primera, "PRAGMA integrity_check"), [("ok",)])
-        self.assertEqual(self.leer(primera, "PRAGMA foreign_key_check"), [])
-        usuarios = self.leer(primera, "SELECT id, nombre, programa FROM usuarios ORDER BY id")
+        usuarios = sorted(hechos["usuario"])
         self.assertEqual([id for id, _, _ in usuarios], list(range(1, 101)))
         self.assertEqual(len({nombre for _, nombre, _ in usuarios}), 100)
         self.assertEqual(len({programa for _, _, programa in usuarios}), 10)
@@ -250,23 +261,24 @@ class CatalogoDemo(unittest.TestCase):
             (3, "Luis Mendoza", "Matemáticas"), (4, "Carlos Gómez", "Ingeniería de Sistemas"),
             (5, "Natalia Castro", "Psicología"),
         ])
-        self.assertEqual(self.leer(primera, cuentas), [
+        self.assertEqual(cuentas, [
             *[(id, f"{nombre}@unipamplona.edu.co")
               for id, nombre in enumerate(("maria", "ana", "luis", "carlos", "natalia"), 1)],
             *[(id, f"demo{id:03}@example.invalid") for id in range(6, 101)],
         ])
-        hashes = "SELECT clave_hash FROM cuentas"
-        sales = set(self.leer(primera, hashes))
-        otras_sales = set(self.leer(segunda, hashes))
+        sales = {hash_ for _, _, hash_ in hechos["cuenta"]}
+        otras_sales = {hash_ for _, _, hash_ in otros["cuenta"]}
         self.assertEqual((len(sales), len(otras_sales)), (100, 100))
         self.assertTrue(sales.isdisjoint(otras_sales))
-        self.assertNotIn((CLAVE,), sales | otras_sales)
-        self.assertEqual(self.leer(primera, "SELECT count(*) FROM perfiles WHERE amigos_publicos=0"), [(10,)])
-        self.assertEqual(self.leer(primera, "SELECT amigos_publicos FROM perfiles WHERE usuario_id=5"), [(0,)])
-        reportes = self.leer(primera, "SELECT actor_id, destinatario_id FROM reportes")
+        self.assertNotIn(CLAVE, sales | otras_sales)
+        privados = {id_ for id_, _, publico in hechos["perfil"] if publico == 0}
+        self.assertEqual(len(hechos["perfil"]), 10)
+        self.assertEqual(len(privados), 10)
+        self.assertIn(5, privados)
+        reportes = [(a, b) for a, b, _, _ in hechos["reporte"]]
         self.assertCountEqual(reportes, [(actor, 7) for actor in range(11, 16)] +
                               [(actor, 8) for actor in range(16, 21)])
-        filas = self.leer(primera, "SELECT usuario_a, usuario_b FROM amistades")
+        filas = hechos["amistad"]
         self.assertGreaterEqual(len(filas), 380)
         self.assertEqual(len(filas), len(set(filas)))
         vecinos = {id: set() for id, _, _ in usuarios}
@@ -277,7 +289,6 @@ class CatalogoDemo(unittest.TestCase):
         self.assertEqual(vecinos[1], {2, 3, 5})
         self.assertEqual(vecinos[1] & vecinos[4], {2, 3, 5})
         programas = {id: programa for id, _, programa in usuarios}
-        privados = {id for (id,) in self.leer(primera, "SELECT usuario_id FROM perfiles WHERE amigos_publicos=0")}
         for candidato in (18, 88):  # Empate estructural ya presente para 78, sin cambiar anclas.
             self.assertNotIn(candidato, vecinos[78] | privados)
             self.assertEqual(programas[candidato], programas[78])
@@ -296,23 +307,24 @@ class CatalogoDemo(unittest.TestCase):
                 vistos.add(id)
                 pendientes.extend(vecinos[id] - vistos)
         self.assertEqual(vistos, set(vecinos))
-        # Ninguna solicitud se hace pasar por enlace confirmado ni se precargan sesiones o correos.
-        for tabla in ("solicitudes", "ocultamientos", "sesiones", "recuperaciones"):
-            self.assertEqual(self.leer(primera, f"SELECT count(*) FROM {tabla}"), [(0,)])
+        # Todos los hechos hacen referencia a usuarios de este mismo catálogo.
+        ids = set(vecinos)
+        self.assertCountEqual([id_ for id_, _ in cuentas], ids)
+        self.assertTrue(privados <= ids)
+        self.assertTrue(all(a in ids and b in ids and a != b for a, b in reportes))
+        self.assertTrue(all(a in ids and b in ids and a != b for _, a, b, _, _ in hechos["mensaje"]))
+        self.assertEqual(sorted(m[0] for m in hechos["mensaje"]), list(range(1, len(hechos["mensaje"]) + 1)))
         for candidato, esperado in ((4, "Resultado: 2 puente(s) visible(s)."),
                                     (6, "Resultado: sin recomendación lógica.")):
-            resultado = subprocess.run(
-                ["swipl", "-q", "-s", "backend/diagnostico_sld.pl", "--", str(primera), "1", str(candidato)],
-                cwd=integracion.RAIZ, capture_output=True, encoding="utf-8", timeout=5,
-            )
-            self.assertEqual((resultado.returncode, resultado.stderr), (0, ""), resultado.stdout)
-            lineas = resultado.stdout.splitlines()
+            estado, salida, error = nativas.ejecutar_pl("backend/diagnostico_sld.pl", primera, 1, candidato)
+            self.assertEqual((estado, error), (0, ""), salida)
+            lineas = salida.splitlines()
             self.assertEqual(lineas[-1], esperado)
             self.assertEqual([linea for linea in lineas if linea.startswith("Solución:")],
                              ["Solución: Puente = 2", "Solución: Puente = 3"] if candidato == 4 else [])
 
     def entrar(self, correo, usuario, restringido=False):
-        integracion.Integracion.setUp(self)
+        integracion.Integracion.preparar_cliente(self)
         estado, sesion, _ = self.ingresar(correo)
         esperado = {"usuario": usuario}
         if restringido:
@@ -331,7 +343,7 @@ class CatalogoDemo(unittest.TestCase):
         copias = self.bases_previas()
         base = self.generar()
         with ExitStack() as servidor:
-            self.url = integracion.Integracion.iniciar(base, servidor.callback)  # Sin --demo ni buzón.
+            self.url = nativas.iniciar(base, servidor.callback)  # Sin --demo ni buzón.
             self.entrar("maria@unipamplona.edu.co", MARIA)
             fichas = self.recomendaciones()
             self.assertEqual(set(fichas), {4, 6, 9, 10, 11, 23, 25, 57, 59})
@@ -389,6 +401,9 @@ class CatalogoDemo(unittest.TestCase):
             ]}))
             self.entrar("demo010@example.invalid", {"id": 10, "nombre": "Dalia Prado"})
             self.assertEqual(self.recomendaciones()[4]["amigos_en_comun"], [ANA])
-        self.assertEqual(self.leer(base, "SELECT count(*) FROM reportes"), [(10,)])
+        hechos = self.hechos(base)
+        self.assertEqual(len(hechos["reporte"]), 10)
+        self.assertEqual(hechos["buzon_demo"], [])
+        self.assertEqual(hechos["recuperacion"], [])
         self.assertEqual({p: p.read_bytes() for p in copias}, copias)
-        self.assertFalse(base.with_name(base.name + ".correo.sqlite").exists())
+        self.assertFalse(base.with_name(base.name + ".correo.db").exists())

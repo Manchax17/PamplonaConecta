@@ -1,14 +1,14 @@
 # Pamplona Conecta: mensajes, perfiles y amistades
 
-Inicia sesión para enviar mensajes, buscar personas y confirmar amistades. SWI-Prolog sirve la página y la API en el mismo origen; SQLite conserva los mensajes, las cuentas y las conexiones.
+Inicia sesión para enviar mensajes, buscar personas y confirmar amistades. SWI-Prolog sirve la página y la API en el mismo origen y conserva los datos en una instantánea nativa de Prolog.
 
 ## Inicio rápido: probar la aplicación con el catálogo ficticio
 
-Necesitas Python 3, SWI-Prolog y el ejecutable `sqlite3` (3.38 o posterior). Desde la raíz del proyecto, crea una base nueva y arranca la aplicación normal:
+Para una prueba local, usa Linux, SWI-Prolog, GNU `sync` en un `PATH` de confianza y un sistema de archivos local que admita enlaces duros. La portabilidad del almacenamiento fuera de este entorno no está verificada. Desde la raíz del proyecto, crea una base nueva y arranca la aplicación normal:
 
 ```bash
-base="$(mktemp -d)/red.sqlite"
-python3 scripts/poblar_red.py --salida "$base" &&
+base="$(mktemp -d)/red.db"
+swipl -q -s scripts/poblar_red.pl -- --salida "$base" &&
   swipl -q -s backend/servidor.pl -- 8094 "$base"
 ```
 
@@ -19,11 +19,11 @@ Abre <http://127.0.0.1:8094/> y entra como `maria@unipamplona.edu.co` con la con
 Desde la raíz del proyecto:
 
 ```bash
-sqlite3 -bail backend/demo.sqlite < backend/demo.sql
-swipl -q -s backend/servidor.pl -- 8093 backend/demo.sqlite --demo
+base_demo="$(mktemp -d)/demo.db"
+swipl -q -s backend/servidor.pl -- 8093 "$base_demo" --demo
 ```
 
-1. Ejecuta el primer comando **solo para crear una base de demostración nueva**; si ya tienes una base con los datos de ejemplo, usa su ruta en el segundo comando.
+1. Usa una ruta nueva para esta prueba. Si quieres conservar los cambios de esta demo tras reiniciar, vuelve a usar esa misma ruta nativa.
 2. Abre <http://127.0.0.1:8093/> e inicia sesión como `maria@unipamplona.edu.co` con `PamplonaDemo2026!`.
 3. Abre **2 amigos en común** en la tarjeta de Carlos Gómez: aparecen Ana Torres y Luis Mendoza. También puedes buscar a Carlos por nombre o programa.
 4. Abre **Ver perfil → Conectar**. La amistad aún no existe. Cierra sesión y entra como `carlos@unipamplona.edu.co` con la misma contraseña de demostración. En **Solicitudes recibidas**, pulsa **Aceptar** para confirmar la amistad.
@@ -32,7 +32,7 @@ En **Mi perfil** puedes editar tu biografía y dejar de mostrar tu lista de amig
 
 Las recomendaciones usan caminos visibles de dos o tres saltos. Las tarjetas de **Red extendida** explican la conexión sin ofrecer un recuento ni un detalle de amigos en común. Puedes abrir el perfil y conectar como con cualquier otra recomendación. El [catálogo ficticio](docs/demo-profesor.md) permite probar ambos tipos de tarjeta.
 
-`--demo` añade credenciales conocidas a los usuarios de ejemplo que ya están en la base, sin reemplazar cuentas existentes. Úsalo solo con una base de demostración separada. Para una base nueva sin esos usuarios, ejecuta `sqlite3 -bail backend/local.sqlite < backend/esquema.sql` e inicia el servidor con `swipl -q -s backend/servidor.pl -- 8093 backend/local.sqlite` (sin `--demo`). Abre **Crear cuenta** y luego inicia sesión con esa cuenta. El arranque normal no instala credenciales de demostración.
+`--demo` habilita la recuperación local y, si la base está vacía, instala el grafo pequeño de cinco usuarios con credenciales de prueba. No reemplaza cuentas existentes. Úsalo solo en una base de demostración separada; no se combina con `--inspector`. Para empezar sin datos de ejemplo, usa una ruta nueva y ejecuta `swipl -q -s backend/servidor.pl -- 8093 "$base"` sin opciones. Abre **Crear cuenta** y luego inicia sesión con esa cuenta.
 
 El servidor escucha solo en la máquina local. Si el puerto 8093 está ocupado, cambia el puerto en el comando y en la URL. No abras `index.html` directamente.
 
@@ -53,40 +53,38 @@ Abre **Ver perfil → Reportar usuario**, elige un motivo y, si quieres, escribe
 ## Recuperar una contraseña en la demo
 
 1. Desde **Iniciar sesión**, abre **¿Olvidaste tu contraseña?** e ingresa el correo de tu cuenta de prueba. No se envía correo real.
-2. En una terminal local y privada, consulta el buzón SQLite separado. Usa la misma ruta de base de datos y el mismo puerto con los que iniciaste el servidor:
+2. En otra terminal local y privada, usa la ruta exacta de la base de la demo y consulta el token vigente de tu cuenta:
 
    ```bash
-   sqlite3 -readonly backend/demo.sqlite.correo.sqlite "SELECT correo, 'http://127.0.0.1:8093/restablecer#token=' || token AS enlace FROM mensajes WHERE expira > unixepoch();"
+   swipl -q -s scripts/leer_buzon.pl -- "$base_demo" maria@unipamplona.edu.co
    ```
 
-3. Abre el enlace de tu cuenta en el navegador, confirma la contraseña nueva y vuelve a iniciar sesión.
+   El comando devuelve solo el token por stdout; si no hay uno vigente, sale con código 1. Usa la ruta de la demo aunque no hayas definido `base_demo` en esta terminal.
+3. Abre `http://127.0.0.1:8093/restablecer#token=TOKEN` sustituyendo `TOKEN` por la salida anterior y usando el puerto de la demo. Confirma la contraseña nueva y vuelve a iniciar sesión.
 
-Cada enlace vence tras 15 minutos y se usa una sola vez. Pedir otro enlace invalida el anterior; completar el cambio cierra todas las sesiones de esa cuenta. Usa `--demo` solo en una base de prueba dentro de un directorio bajo tu control. No publiques ni compartas el buzón ni su salida: contiene enlaces activos y no se sirve por HTTP. Sin `--demo` la recuperación está deshabilitada y no se abre el buzón.
-
-El buzón se crea con permisos `0600` (solo lectura y escritura para su propietario). Si ya existe y no es un archivo regular con esos permisos, el modo demo no arranca. Revisa la ruta del buzón: no debe ser un enlace simbólico.
+Cada enlace vence tras 15 minutos y se usa una sola vez. Pedir otro enlace invalida el anterior; completar el cambio cierra todas las sesiones de esa cuenta. El buzón es parte de la instantánea de prueba, no un archivo separado ni un recurso HTTP. No compartas la base ni los tokens. Sin `--demo` la recuperación está deshabilitada.
 
 ## Ver la resolución SLD en una terminal
 
 Para seguir la recomendación de Carlos (4) para María (1), crea una base de prueba aparte. No hace falta iniciar el servidor:
 
 ```bash
-base="$(mktemp -d)/demo.sqlite"
-sqlite3 -bail "$base" < backend/demo.sql &&
-sqlite3 -bail "$base" < backend/esquema.sql &&
+base="$(mktemp -d)/red.db"
+swipl -q -s scripts/poblar_red.pl -- --salida "$base" &&
 swipl -q -s backend/diagnostico_sld.pl -- "$base" 1 4
 ```
 
 La traza resuelve solo las cláusulas de segundo grado de `motor_logico:sugerencia/4`, con las mismas reglas de visibilidad de aristas que la API. No busca rutas de tercer grado ni calcula puntajes. Muestra cláusulas, unificaciones, alternativas y fallos; en esta demo devuelve los puentes `2` y `3`. `member/2` y `dif/2` aparecen como primitivas; `SLDNF` marca la negación por fallo finito, separada de los pasos SLD positivos.
 
-El diagnóstico abre SQLite en modo de lectura y solo muestra IDs. No consulta cuentas, recuperaciones ni mensajes. Tampoco evalúa los filtros posteriores de moderación u ocultamiento: una prueba lógica no garantiza que se muestre la tarjeta. La interfaz muestra una explicación social, no la traza técnica. El código de salida es `0` si termina (incluso sin recomendación), `2` si la ruta o los participantes son inválidos, `3` si se alcanza el límite de la traza y `1` si no puede leer el grafo o resolver la regla.
+El diagnóstico lee una instantánea sin adjuntar ni escribir la base, incluso mientras el servidor la usa. Solo proyecta el grafo y muestra IDs; no revela cuentas, recuperaciones ni mensajes. Tampoco evalúa los filtros posteriores de moderación u ocultamiento: una prueba lógica no garantiza que se muestre la tarjeta. La interfaz muestra una explicación social, no la traza técnica. El código de salida es `0` si termina (incluso sin recomendación), `2` si la ruta o los participantes son inválidos, `3` si se alcanza el límite de la traza y `1` si no puede leer el grafo o resolver la regla.
 
 ## Laboratorio ficticio en el navegador (opcional)
 
 En otra terminal, genera una **base de prueba separada** y arranca sin `--demo`:
 
 ```bash
-base_inspector="$(mktemp -d)/red-inspector.sqlite"
-python3 scripts/poblar_red.py --salida "$base_inspector" &&
+base_inspector="$(mktemp -d)/red-inspector.db"
+swipl -q -s scripts/poblar_red.pl -- --salida "$base_inspector" &&
   swipl -q -s backend/servidor.pl -- 8095 "$base_inspector" --inspector
 ```
 
@@ -121,14 +119,17 @@ Cada recomendación conserva `id`, `nombre`, `programa`, `amigos_en_comun` y `to
 
 Las dos operaciones de recuperación responden 503 sin `--demo`. Las rutas sociales requieren sesión; sin ella responden 401.
 
-Para usar o revocar una sesión se necesitan tanto la cookie como la cabecera `X-Pamplona-Session` con `prueba_sesion`. El navegador guarda la prueba solo en el almacenamiento del origen (incluido el puerto). Todos los POST requieren JSON y `X-Pamplona-Request: 1`; no se habilita CORS. SQLite solo guarda hashes de las contraseñas y del par de credenciales de sesión; las sesiones vencen a las ocho horas.
+Para usar o revocar una sesión se necesitan tanto la cookie como la cabecera `X-Pamplona-Session` con `prueba_sesion`. El navegador guarda la prueba solo en el almacenamiento del origen (incluido el puerto). Todos los POST requieren JSON y `X-Pamplona-Request: 1`; no se habilita CORS. La base solo guarda hashes de las contraseñas y del par de credenciales de sesión; las sesiones vencen a las ocho horas.
 
-La migración aditiva al esquema v5 crea la tabla de mensajes y conserva los datos de las versiones anteriores, incluida v4. Sin un ajuste explícito, la lista de amigos es pública para las personas con sesión iniciada. Si el esquema ya está actualizado, el arranque normal sin `--demo` solo comprueba su versión en modo de lectura.
+Cada cambio aceptado publica una instantánea completa; los rechazos no avanzan los contadores. La base y el archivo hermano `*.persistencia.lock` usan permisos `0600`: usa un directorio privado, no uses alias por enlace y conserva el candado. Usa una ruta nativa nueva, no reutilices una base SQLite ni su buzón: no se importan, sobrescriben ni eliminan. Sin un ajuste explícito, la lista de amigos es pública para personas con sesión iniciada.
 
 ## Verificar
 
 ```bash
-PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s pruebas -v
+swipl -q -g run_tests -t halt -s pruebas/persistencia.pl
+swipl -q -g run_tests -t halt -s pruebas/autenticacion_nativa.pl
+swipl -q -g run_tests -t halt -s pruebas/social_nativo.pl
+swipl -q -g run_tests -t halt -s pruebas/semillas.pl
 node --check frontend/src/cliente_api.js
 node --check frontend/src/social.js
 node --check frontend/src/moderacion.js
@@ -138,4 +139,4 @@ node --test --test-reporter=dot pruebas/probar_*.mjs
 swipl -q -g run_tests -t halt -s pruebas/reglas_sociales.pl
 ```
 
-Las pruebas levantan SWI-Prolog con SQLite temporal y verifican cuentas, recuperación local, solicitudes, recomendaciones, privacidad y reclasificación de mensajes. También ejecutan el diagnóstico por terminal. Las pruebas de DOM cubren las tarjetas, las pestañas y los cambios de sesión durante consultas y envíos.
+Las pruebas nativas usan bases temporales de Prolog. Las pruebas de DOM cubren las tarjetas, las pestañas y los cambios de sesión durante consultas y envíos. La adaptación de las pruebas HTTP de Python al formato nativo está pendiente.
