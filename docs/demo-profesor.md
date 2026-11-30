@@ -43,6 +43,25 @@ La contraseña compartida es **`PamplonaDemo2026!`**, solo para pruebas. Los cor
 2. Entra como María. Desde la tarjeta de Carlos, abre **Ver perfil → Reportar usuario**. Elige **No deseo ver a esta persona** y confirma con **Ocultar de mis recomendaciones**. La tarjeta desaparece para María, pero **Buscar personas** todavía encuentra a Carlos, sin aviso de restricción.
 3. Vuelve a entrar como Dalia: la recomendación de Carlos sigue ahí. El ocultamiento es personal y no crea un reporte. Este paso modifica solo la base de esta demo; para repetir el guion con el estado inicial, genera otra base en una ruta nueva.
 
+## Laboratorio aparte: inspector en el navegador
+
+En otra terminal, desde la raíz del proyecto, crea una **segunda** base de prueba. No uses tu base habitual ni combines `--inspector` con `--demo`:
+
+```bash
+directorio_inspector="$(mktemp -d)"
+base_inspector="$directorio_inspector/red-inspector.sqlite"
+python3 scripts/poblar_red.py --salida "$base_inspector" &&
+  swipl -q -s backend/servidor.pl -- 8095 "$base_inspector" --inspector
+```
+
+Inicia sesión como María con la contraseña de prueba anterior en <http://127.0.0.1:8095/>. En el **mismo origen y navegador**, abre directamente <http://127.0.0.1:8095/inspector>. No hay enlace desde la app normal; sin `--inspector` la página, sus archivos y las API de diagnóstico devuelven 404. La cuenta abre el laboratorio: los selectores siempre eligen personas del catálogo ficticio, no de SQLite. El puntaje es el usado para ordenar recomendaciones; el inspector no calcula una posición entre todos los candidatos ni modifica las recomendaciones de la cuenta.
+
+1. **Una recomendación con prueba.** Con María (1) y Carlos (4), comprueba **24 puntos**, grado **2** y **cuatro rutas** (dos de dos saltos y dos de tres). En el SVG, explora **Primera rama con éxito**, **Primer fallo** y **Primera negación SLDNF**. Selecciona una cláusula con Intro, Espacio o clic para ver la cabeza, la línea y la sustitución registrada. El contador indica cuántos nodos recibidos ves; examina otras alternativas con los botones de paginación y vuelve con **Raíz**. Si el servidor trunca la búsqueda, se avisa: no es un fallo de la meta. El catálogo muestra **24 reglas** por tema.
+2. **Una prueba sin recomendación.** Marca **Alcanzar el umbral de cinco reportes para el candidato** y pulsa **Recalcular**. Carlos deja de recomendarse aunque las mismas cuatro rutas sigan demostradas. Pulsa **Restablecer hipótesis y traza** para volver al caso original.
+3. **Cambiar el grafo solo en memoria.** Marca **Agregar amistad entre espectador y candidato** y recalcula: el motor excluye a Carlos por amistad directa y la prueba no devuelve rutas. Restablece y marca las dos listas privadas: no queda ruta visible. Tras restablecer, puedes probar también quitar ambas amistades Ana–Carlos y Luis–Carlos: la prueba se queda sin rutas. Restablece de nuevo: regresan las cuatro rutas y los 24 puntos, sin cambios en SQLite.
+
+Verifica el laboratorio con `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s pruebas -p test_inspector_sld.py -v` y `node --test --test-reporter=dot pruebas/probar_*.mjs` (Node.js 22). La prueba HTTP comprueba el aislamiento y que simular no cambia la base; la prueba de DOM comprueba los controles y el descarte de respuestas obsoletas.
+
 ## Opcional: seguir la regla SLD en local
 
 Detén el servidor con `Ctrl+C` y ejecuta estos comandos en la misma terminal, donde `base_demo` apunta a la base nueva:

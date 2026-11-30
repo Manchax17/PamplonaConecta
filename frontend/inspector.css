@@ -1,0 +1,28 @@
+:root { font: 100%/1.55 system-ui, sans-serif; color: #172938; background: #f2f6f9; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { width: min(76rem, 100% - 2rem); margin: 1.5rem auto 3rem; }
+section, form { padding: 1rem; margin-block: 1rem; border: 1px solid #aebfcd; border-radius: .6rem; background: white; }
+h2, h3, h4 { margin-block: .25rem .5rem; }
+fieldset { margin: .75rem 0; border: 1px solid #aebfcd; }
+fieldset label { display: block; }
+button, select { font: inherit; max-width: 100%; padding: .35rem .6rem; border: 1px solid #496980; border-radius: .35rem; color: inherit; background: white; }
+button:not(:disabled) { cursor: pointer; }
+button:disabled { opacity: .6; }
+:focus-visible { outline: 3px solid #884c00; outline-offset: 3px; }
+.fila { display: flex; flex-wrap: wrap; gap: .5rem; }
+.fila label { display: grid; }
+.resolucion, .reglas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: .8rem; margin-top: .8rem; }
+.ventana { overflow: auto; max-height: 31rem; border: 1px solid #aebfcd; }
+aside { padding: .7rem; background: #f2f6f9; }
+pre, code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.arbol { display: block; width: 100%; min-width: 32rem; }
+.arbol path { fill: none; stroke: #496980; stroke-width: 2; }
+.arbol g { cursor: pointer; }
+.arbol text { fill: #172938; font: 16px system-ui, sans-serif; }
+.arbol rect { stroke: #496980; stroke-width: 2; fill: #e3edf5; }
+.arbol [data-estado="exito"] rect { fill: #d1efdd; }
+.arbol [data-estado="fallo"] rect { fill: #f8dbd9; }
+.arbol [data-estado="truncado"] rect { fill: #fff0c1; }
+.arbol [aria-pressed="true"] rect { stroke: #1c4d77; stroke-width: 4; }
+.arbol g:focus-visible rect { stroke: #884c00; stroke-width: 4; }

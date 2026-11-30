@@ -12,10 +12,10 @@ Checks: Python unittest, Node DOM tests, SWI-Prolog rule proof cases, isolated S
 
 ## Tasks
 
-- **T1** S1–S2 — Build independent versioned catalog and pure Prolog inference units in parallel (disjoint writers, context backstop). In progress; two separate work-unit commits pending. Catalog is additive; pure rules remain out of HTTP until T2.
-- **T2** S2–S3 — Adopt scored recommendations through the real API and UI, with exact moderation, visibility and identity gates. Pending; high risk item 2 (visibility and report privacy); commit pending.
-- **T3** S2, S4–S5 — Implement actual bounded resolution, fictional inspector endpoints, and memory-only counterfactuals. Pending; high risk item 2 (inspectable actor and data scope); commit pending.
-- **T4** S1, S4–S5 — Render SVG and hypothesis controls in the opt-in lab; complete professor/colleague walkthrough and verify whole app. Pending; commit pending.
+- **T1** S1–S2 — Done: independent catalog and logic writers (disjoint/context backstop). Catalog `3b8d2ec` (767 lines incl. fixture), 10 tests, native high/high_risk approved `review-c5bcc430cc492b7b`; rules `b200bd0` (372 lines), 26 Prolog cases, native medium/under_budget not due. Catalog is additive; pure rules remain out of HTTP until T2.
+- **T2** S2–S3 — Ranked recommendations wired: commit `4e7df3f`, 204 changed lines. Independent verifier reported an authentication error; verification remains pending. Risk item 2 (visibility and report privacy).
+- **T3** S2, S4–S5 — Inspector API implemented in the working tree; six focused HTTP tests observed passing. Initial worker timed out at an external-read prompt and was replaced by a local-only handoff. The commit action was denied even after the user selected local commits. Native assessment unavailable for untracked files; independent verification unavailable. Risk item 2 (inspectable actor and data scope).
+- **T4** S1, S4–S5 — SVG, temporary hypotheses and professor walkthrough implemented in the working tree. Worker reported Firefox smoke; parent exercised the live local API (Carlos 24 points, Vera grade 3, rule catalog 24, reversible restrictions). Job `job-3` exited 0: Python reported 50 tests, Node 18, Prolog 26 cases. The native assessment did not accept the untracked files; local commit and independent verification remain pending. No push.
 
 ## Log
 
@@ -24,3 +24,5 @@ Checks: Python unittest, Node DOM tests, SWI-Prolog rule proof cases, isolated S
   Preguntame lo que quieras cuando quieras
 - **L2 — Clarification:** «Sí, mínimo 24 reglas distintas». «Mira, puedes tocar lo que quieras, el punto es que en el repositorio de github tambien tienen que estar estos datos de prueba para mi compañero, osea que no sea ya una demo, sino que sea ya algo aplicable real, que es mas o menos lo que estamos haciendo».
 - **L3 — Baseline and scope:** Inner repository clean at `56829ff`, user already published prior catalog generator; create new feature branch. Preserve earlier review authority and do not infer publish authorization. The structured fixture carries no passwords, hashes, sessions or real data; the generator provisions salted local credentials. Inspector uses only versioned fictional input, never the active account database.
+- **L4 — Tracking:** A subsequent mirror update was denied for lack of verified host context. Keep the local document authoritative; persistent mirror update pending.
+- **L5 — Local walkthrough:** Job `job-4` serves the populated `backend/catalogo-social.sqlite` on port 8093, opt-in `/inspector`. A read-only count returned 100 accounts, 400 friendships, 10 private lists, and 2 restricted accounts. The local SQLite file is ignored; the shared input `datos/catalogo-social.json` is present in local commit `3b8d2ec` without passwords/sessions. The existing port-8094 process and prior databases were not touched.

@@ -2,9 +2,21 @@
 
 Inicia sesión para enviar mensajes, buscar personas y confirmar amistades. SWI-Prolog sirve la página y la API en el mismo origen; SQLite conserva los mensajes, las cuentas y las conexiones.
 
-## Probar la demo
+## Inicio rápido: probar la aplicación con el catálogo ficticio
 
-Necesitas SWI-Prolog y el ejecutable `sqlite3` (3.38 o posterior). Desde la raíz del proyecto:
+Necesitas Python 3, SWI-Prolog y el ejecutable `sqlite3` (3.38 o posterior). Desde la raíz del proyecto, crea una base nueva y arranca la aplicación normal:
+
+```bash
+base="$(mktemp -d)/red.sqlite"
+python3 scripts/poblar_red.py --salida "$base" &&
+  swipl -q -s backend/servidor.pl -- 8094 "$base"
+```
+
+Abre <http://127.0.0.1:8094/> y entra como `maria@unipamplona.edu.co` con la contraseña ficticia `PamplonaDemo2026!`. El [guion para el profesor](docs/demo-profesor.md) describe las 100 cuentas, las recomendaciones de Carlos y Vera, y las bandejas de mensajes. No se necesita `--demo` ni `--inspector` para usar la aplicación normal.
+
+## Probar la demo pequeña con recuperación local
+
+Desde la raíz del proyecto:
 
 ```bash
 sqlite3 -bail backend/demo.sqlite < backend/demo.sql
@@ -68,6 +80,20 @@ La traza resuelve solo las cláusulas de segundo grado de `motor_logico:sugerenc
 
 El diagnóstico abre SQLite en modo de lectura y solo muestra IDs. No consulta cuentas, recuperaciones ni mensajes. Tampoco evalúa los filtros posteriores de moderación u ocultamiento: una prueba lógica no garantiza que se muestre la tarjeta. La interfaz muestra una explicación social, no la traza técnica. El código de salida es `0` si termina (incluso sin recomendación), `2` si la ruta o los participantes son inválidos, `3` si se alcanza el límite de la traza y `1` si no puede leer el grafo o resolver la regla.
 
+## Laboratorio ficticio en el navegador (opcional)
+
+En otra terminal, genera una **base de prueba separada** y arranca sin `--demo`:
+
+```bash
+base_inspector="$(mktemp -d)/red-inspector.sqlite"
+python3 scripts/poblar_red.py --salida "$base_inspector" &&
+  swipl -q -s backend/servidor.pl -- 8095 "$base_inspector" --inspector
+```
+
+Inicia sesión en <http://127.0.0.1:8095/> con la cuenta ficticia anterior y abre directamente <http://127.0.0.1:8095/inspector>. Sin el modo optativo, la página, sus archivos y las rutas de diagnóstico devuelven 404; la app no enlaza el inspector. Sigue los [tres escenarios reproducibles](docs/demo-profesor.md#laboratorio-aparte-inspector-en-el-navegador) para contrastar el veredicto y puntaje con las pruebas SLD/SLDNF, simular y restablecer.
+
+Los tres endpoints requieren cookie y cabecera `X-Pamplona-Session`. `GET /api/diagnostico/reglas` lista 100 usuarios ficticios y 24 reglas. `GET /api/diagnostico/arbol?espectador_id=1&candidato_id=4` separa traza y veredicto. `POST /api/diagnostico/simular` recibe esos mismos IDs en JSON más `hipoteticos` (`privados`, `restringidos`, `enlaces_extra`, `enlaces_eliminados`, todos listas) y exige también `X-Pamplona-Request: 1`. La sesión solo controla el acceso: ninguno de estos endpoints lee el grafo de la cuenta ni guarda hipótesis.
+
 ## Contrato de la API
 
 | Petición | Resultado |
@@ -107,6 +133,7 @@ node --check frontend/src/cliente_api.js
 node --check frontend/src/social.js
 node --check frontend/src/moderacion.js
 node --check frontend/src/mensajes.js
+node --check frontend/src/inspector.js
 node --test --test-reporter=dot pruebas/probar_*.mjs
 swipl -q -g run_tests -t halt -s pruebas/reglas_sociales.pl
 ```

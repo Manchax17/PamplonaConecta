@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Laboratorio ficticio · Pamplona Conecta</title>
+  <link rel="stylesheet" href="/inspector.css">
+  <script src="/src/inspector.js" type="module"></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Laboratorio de resolución SLD / SLDNF</h1>
+    <p>Solo usa el catálogo ficticio versionado. La sesión autoriza el acceso, no elige a los participantes. Las hipótesis no se guardan.</p>
+  </header>
+  <p id="estado" role="status"></p>
+  <p id="inicio-sesion" hidden><a href="/">Inicia sesión en la aplicación</a> de este mismo origen y vuelve a <a href="/inspector">abrir el inspector</a>.</p>
+  <form id="controles" hidden>
+    <div class="fila">
+      <label>Espectador ficticio <select id="espectador"></select></label>
+      <label>Candidato ficticio <select id="candidato"></select></label>
+    </div>
+    <fieldset>
+      <legend>Hipótesis temporales</legend>
+      <label><input type="checkbox" data-campo="privados" data-valor="2"> Hacer privada la lista de Ana (2)</label>
+      <label><input type="checkbox" data-campo="privados" data-valor="3"> Hacer privada la lista de Luis (3)</label>
+      <label><input type="checkbox" data-campo="restringidos" data-valor="candidato"> Alcanzar el umbral de cinco reportes para el candidato</label>
+      <label><input type="checkbox" data-campo="enlaces_extra" data-valor="pareja"> Agregar amistad entre espectador y candidato</label>
+      <label><input type="checkbox" data-campo="enlaces_eliminados" data-valor="2,4"> Quitar amistad Ana–Carlos (2–4)</label>
+      <label><input type="checkbox" data-campo="enlaces_eliminados" data-valor="3,4"> Quitar amistad Luis–Carlos (3–4)</label>
+    </fieldset>
+    <button type="submit">Recalcular</button>
+    <button type="button" id="restablecer">Restablecer hipótesis y traza</button>
+  </form>
+  <div id="resultado" hidden>
+    <section>
+      <h2>Veredicto de recomendación</h2>
+      <p>El motor de producción evalúa este par ficticio. Una ruta demostrada no garantiza una recomendación.</p>
+      <p id="veredicto"></p>
+    </section>
+    <section>
+      <h2>Resolución de rutas visibles</h2>
+      <p id="resolucion"></p>
+      <ul id="rutas"></ul>
+      <p>La negación por fallo finito se marca como SLDNF. Selecciona un nodo con clic, Intro o Espacio para ver su cláusula y sustitución.</p>
+      <div class="fila">
+        <button type="button" id="raiz">Raíz</button>
+        <button type="button" id="exito">Primera rama con éxito</button>
+        <button type="button" id="fallo">Primer fallo</button>
+        <button type="button" id="sldnf">Primera negación SLDNF</button>
+      </div>
+      <p id="alcance" role="status"></p>
+      <div class="fila">
+        <button type="button" id="previa">Alternativas anteriores</button>
+        <button type="button" id="siguiente">Alternativas siguientes</button>
+      </div>
+      <div class="resolucion">
+        <div class="ventana"><svg id="arbol" class="arbol" aria-label="Árbol de resolución: rama seleccionada y alternativas inmediatas"></svg></div>
+        <aside aria-label="Detalle del nodo">
+          <h3 id="nodo"></h3>
+          <pre id="meta"></pre>
+          <pre id="clausula"></pre>
+          <h4>Sustitución registrada</h4>
+          <pre id="sustitucion"></pre>
+        </aside>
+      </div>
+    </section>
+  </div>
+  <section id="catalogo" hidden>
+    <h2 id="total-reglas">Catálogo de reglas</h2>
+    <div id="reglas" class="reglas"></div>
+  </section>
+</main>
+</body>
+</html>

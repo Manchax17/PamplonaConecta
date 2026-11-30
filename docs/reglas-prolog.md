@@ -45,7 +45,15 @@ En SWI-Prolog, se pueden enumerar las cláusulas en su orden real con una cabeza
 
 ## Catálogo comprobable
 
-Las consultas usan la instantánea `red(C)` de `pruebas/reglas_sociales.pl`: `C = contexto(U,A,[],[])`, `grafo_visible(C,1,V)`. Para probar interactivamente cargue ese archivo y obtenga la muestra con `plunit_reglas_sociales:red(C)`. La ubicación es el módulo y predicado; las pruebas llaman a las reglas reales, directamente o como parte del resultado público.
+Las consultas usan la instantánea `red(C)` de `pruebas/reglas_sociales.pl`. Para probarlas interactivamente, carga ese archivo y antepone el módulo de la tabla al predicado que quieras consultar. Por ejemplo, para comprobar el grado mínimo de Carlos:
+
+```prolog
+?- plunit_reglas_sociales:red(C), reglas_sociales:grafo_visible(C,1,V),
+   reglas_sociales:grado_social(V,1,4,G).
+G = 2.
+```
+
+Usa `C = contexto(U,A,[],[])` en las consultas que hacen referencia a `U` o `A`. Las pruebas llaman a las reglas reales, directamente o como parte del resultado público.
 
 | # | Regla original (ubicación) | Deducción | Consulta de prueba → resultado |
 |---|---|---|---|

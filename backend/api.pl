@@ -11,6 +11,7 @@
 :- use_module(moderacion, [registrar_reporte/5, ocultar_persona/3,
                            cantidad_reportes/3, restringido/1]).
 :- use_module(mensajes).
+:- use_module(inspector, [catalogo_inspector/1, caso_inspector/4]).
 
 :- http_handler(root('api/autenticacion/registro'), responder(registro), [method(post)]).
 :- http_handler(root('api/autenticacion/ingreso'), responder(ingreso), [method(post)]).
@@ -30,6 +31,9 @@
 :- http_handler(root('api/mensajes'), responder(bandeja), [method(get)]).
 :- http_handler(root('api/mensajes/hilo'), responder(hilo), [method(get)]).
 :- http_handler(root('api/mensajes/enviar'), responder(enviar_mensaje), [method(post)]).
+:- http_handler(root('api/diagnostico/arbol'), responder(diagnostico(arbol)), [method(get)]).
+:- http_handler(root('api/diagnostico/reglas'), responder(diagnostico(reglas)), [method(get)]).
+:- http_handler(root('api/diagnostico/simular'), responder(diagnostico(simular)), [method(post)]).
 
 responder(Accion, Peticion) :-
     format('Cache-Control: no-store~n'),
@@ -151,6 +155,39 @@ respuesta(enviar_mensaje, Base, Peticion) :-
                    normalize_space(string(NoVacio), Texto), NoVacio \== "")),
     guardar_mensaje(Base, Usuario.id, Id, Texto, Mensaje),
     reply_json_dict(_{mensaje_id:Mensaje}, [status(201)]).
+
+respuesta(diagnostico(Accion), Base, Peticion) :-
+    (   memberchk(modo_inspector(Modo), Peticion), Modo == true
+    ->  true
+    ;   throw(error_api(404, "Diagnóstico no disponible."))
+    ),
+    origen_inspector(Peticion),
+    requiere_sesion(Base, Peticion, _),
+    diagnostico(Accion, Peticion, Datos),
+    reply_json_dict(Datos).
+
+origen_inspector(Peticion) :-
+    findall(Origen, member(origin(Origen), Peticion), Origenes),
+    memberchk(host(Host), Peticion), memberchk(puerto_local(Puerto), Peticion),
+    ( Puerto == 80 -> format(atom(Local), 'http://~a', [Host])
+    ; format(atom(Local), 'http://~a:~d', [Host, Puerto])
+    ),
+    ( ( Origenes == [] ; Origenes == [Local] ) -> true
+    ; throw(error_api(403, "Petición no autorizada."))
+    ).
+
+diagnostico(reglas, Peticion, Datos) :-
+    datos_validos(\+ memberchk(search(_), Peticion)),
+    catalogo_inspector(Datos).
+diagnostico(arbol, Peticion, Datos) :-
+    datos_validos((memberchk(search(Parametros), Peticion),
+                   select(espectador_id=A, Parametros, [candidato_id=B]),
+                   id_url(A, Yo), id_url(B, Id), caso_inspector(Yo, Id, _{}, Datos))).
+diagnostico(simular, Peticion, Datos) :-
+    datos_json(Peticion, Entrada),
+    datos_validos((\+ memberchk(search(_), Peticion),
+                   dict_pairs(Entrada, _, [candidato_id-Id, espectador_id-Yo, hipoteticos-H]),
+                   caso_inspector(Yo, Id, H, Datos))).
 
 parametros_hilo(Peticion, Id, Antes) :-
     memberchk(search(Parametros), Peticion),
