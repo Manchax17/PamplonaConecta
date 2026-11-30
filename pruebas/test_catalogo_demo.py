@@ -334,9 +334,11 @@ class CatalogoDemo(unittest.TestCase):
             self.url = integracion.Integracion.iniciar(base, servidor.callback)  # Sin --demo ni buzón.
             self.entrar("maria@unipamplona.edu.co", MARIA)
             fichas = self.recomendaciones()
-            self.assertEqual(set(fichas), {4, 10})
+            self.assertEqual(set(fichas), {4, 6, 9, 10, 11, 23, 25, 57, 59})
             self.assertEqual(fichas[4], {**CARLOS, "programa": "Ingeniería de Sistemas",
-                                         "amigos_en_comun": [ANA, LUIS], "total_amigos_en_comun": 2})
+                "amigos_en_comun": [ANA, LUIS], "total_amigos_en_comun": 2, "afinidad": "alta",
+                "puntaje": 24, "mismo_programa": True, "grado": 2,
+                "razon_social": "2 amigos en común y comparten Ingeniería de Sistemas"})
             carlos = self.perfil(4)
             self.assertEqual(carlos["amigos_en_comun"], [ANA, LUIS])
             self.assertEqual(carlos["total_amigos_en_comun"], 2)
@@ -379,7 +381,8 @@ class CatalogoDemo(unittest.TestCase):
             self.assertEqual(self.recomendaciones()[4]["amigos_en_comun"], [ANA])
             self.entrar("maria@unipamplona.edu.co", MARIA)
             self.assertEqual(self.consultar("ocultamientos", {"destinatario_id": 4}), (200, {"estado": "ok"}))
-            self.assertEqual(self.recomendaciones(), {10: fichas[10]})
+            self.assertEqual(self.recomendaciones(),
+                             {id: fichas[id] for id in (6, 9, 10, 11, 23, 25, 57, 59)})
             self.assertEqual(self.perfil(4), carlos)
             self.assertEqual(self.buscar("Carlos Gómez"), (200, {"personas": [
                 {**CARLOS, "programa": "Ingeniería de Sistemas"},

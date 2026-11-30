@@ -5,10 +5,11 @@
 :- use_module(library(http/http_wrapper), [http_send_header/1]).
 :- use_module(autenticacion).
 :- use_module(recuperacion, [solicitar_recuperacion/3, restablecer_clave/3]).
-:- use_module(base_datos, [leer_grafo/3]).
-:- use_module(motor_logico, [recomendar/4]).
+:- use_module(base_datos, [leer_contexto_recomendaciones/3]).
+:- use_module(reglas_sociales, [recomendar_evolucion/3]).
 :- use_module(social).
-:- use_module(moderacion).
+:- use_module(moderacion, [registrar_reporte/5, ocultar_persona/3,
+                           cantidad_reportes/3, restringido/1]).
 :- use_module(mensajes).
 
 :- http_handler(root('api/autenticacion/registro'), responder(registro), [method(post)]).
@@ -79,9 +80,8 @@ respuesta(restablecer, Base, Peticion) :-
     reply_json_dict(_{mensaje:"Contraseña restablecida. Ya puedes iniciar sesión."}).
 respuesta(recomendaciones, Base, Peticion) :-
     requiere_sesion(Base, Peticion, Usuario),
-    leer_grafo(Base, Usuarios, Amistades),
-    recomendar(Usuario.id, Usuarios, Amistades, Candidatos),
-    filtrar_recomendaciones(Base, Usuario.id, Candidatos, Lista),
+    leer_contexto_recomendaciones(Base, Usuario.id, Contexto),
+    recomendar_evolucion(Contexto, Usuario.id, Lista),
     reply_json_dict(_{usuario:Usuario, recomendaciones:Lista}).
 respuesta(personas, Base, Peticion) :-
     requiere_sesion(Base, Peticion, Usuario),

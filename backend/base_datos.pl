@@ -1,4 +1,5 @@
-:- module(base_datos, [leer_grafo/3, sqlite_consulta/5, aplicar_sql/3, preparar_esquema/1]).
+:- module(base_datos, [leer_grafo/3, leer_contexto_recomendaciones/3,
+                       sqlite_consulta/5, aplicar_sql/3, preparar_esquema/1]).
 
 :- use_module(library(crypto), [hex_bytes/2]).
 :- use_module(library(http/json)).
@@ -7,18 +8,34 @@
 :- use_module(library(readutil), [read_file_to_string/3]).
 :- use_module(library(utf8), [utf8_codes//1]).
 
-% Una sola consulta lee el grafo desde una instantánea de SQLite.
 leer_grafo(Archivo, Usuarios, Amistades) :-
-    Consulta = "SELECT 'usuario' AS tipo, u.id, u.nombre, u.programa,
+    consulta_grafo(Grafo),
+    string_concat(Grafo, ";", Consulta),
+    sqlite_consulta(Archivo, lectura, Consulta, [], Filas),
+    separar_filas(Filas, Usuarios, Amistades, [], []).
+
+% Una sentencia lee grafo y moderación de la misma instantánea de SQLite.
+leer_contexto_recomendaciones(Archivo, Yo, contexto(Usuarios, Amistades, Reportes, Ocultos)) :-
+    number_string(Yo, Actor),
+    consulta_grafo(Grafo),
+    string_concat(Grafo, "
+        UNION ALL
+        SELECT 'reporte', NULL, NULL, NULL, NULL, NULL, actor_id, destinatario_id
+        FROM reportes
+        UNION ALL
+        SELECT 'oculto', NULL, NULL, NULL, NULL, NULL, actor_id, destinatario_id
+        FROM ocultamientos WHERE actor_id = @yo;", Consulta),
+    sqlite_consulta(Archivo, lectura, Consulta, [yo-Actor], Filas),
+    separar_filas(Filas, Usuarios, Amistades, Reportes, Ocultos).
+
+consulta_grafo("SELECT 'usuario' AS tipo, u.id, u.nombre, u.programa,
                        COALESCE(p.biografia, '') AS biografia,
                        COALESCE(p.amigos_publicos, 1) AS amigos_publicos,
                        NULL AS usuario_a, NULL AS usuario_b
                 FROM usuarios u LEFT JOIN perfiles p ON p.usuario_id = u.id
                 UNION ALL
                 SELECT 'amistad', NULL, NULL, NULL, NULL, NULL, usuario_a, usuario_b
-                FROM amistades;",
-    sqlite_consulta(Archivo, lectura, Consulta, [], Filas),
-    separar_filas(Filas, Usuarios, Amistades).
+                FROM amistades").
 
 preparar_esquema(Archivo) :-
     sqlite_consulta(Archivo, lectura, "PRAGMA user_version;", [], [Fila]),
@@ -82,12 +99,18 @@ ligar_pares([Nombre-Valor|Resto]) -->
     [Comando],
     ligar_pares(Resto).
 
-separar_filas([], [], []).
-separar_filas([Fila|Filas], [Usuario|Usuarios], Amistades) :-
+separar_filas([], [], [], [], []).
+separar_filas([Fila|Filas], [Usuario|Usuarios], Amistades, Reportes, Ocultos) :-
     _{tipo:"usuario", id:Id, nombre:Nombre, programa:Programa,
       biografia:Bio, amigos_publicos:Publicos} :< Fila,
     Usuario = usuario(Id, Nombre, Programa, Bio, Publicos),
-    separar_filas(Filas, Usuarios, Amistades).
-separar_filas([Fila|Filas], Usuarios, [enlace(A, B)|Amistades]) :-
+    separar_filas(Filas, Usuarios, Amistades, Reportes, Ocultos).
+separar_filas([Fila|Filas], Usuarios, [enlace(A, B)|Amistades], Reportes, Ocultos) :-
     _{tipo:"amistad", usuario_a:A, usuario_b:B} :< Fila,
-    separar_filas(Filas, Usuarios, Amistades).
+    separar_filas(Filas, Usuarios, Amistades, Reportes, Ocultos).
+separar_filas([Fila|Filas], Usuarios, Amistades, [reporte(A, B)|Reportes], Ocultos) :-
+    _{tipo:"reporte", usuario_a:A, usuario_b:B} :< Fila,
+    separar_filas(Filas, Usuarios, Amistades, Reportes, Ocultos).
+separar_filas([Fila|Filas], Usuarios, Amistades, Reportes, [oculto(A, B)|Ocultos]) :-
+    _{tipo:"oculto", usuario_a:A, usuario_b:B} :< Fila,
+    separar_filas(Filas, Usuarios, Amistades, Reportes, Ocultos).

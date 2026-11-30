@@ -172,7 +172,14 @@ export function crearComunidad(sesionCaducada, revisarSesion) {
     if (persona.total_amigos_en_comun) {
       acciones.append(boton(totalAmigos(persona.total_amigos_en_comun), () => verAmigos(persona)));
     }
-    item.append(elemento("h2", persona.nombre), elemento("p", persona.programa), acciones);
+    item.append(elemento("h2", persona.nombre), elemento("p", persona.programa));
+    if (persona.razon_social) {
+      const texto = persona.grado === 3 ? `Red extendida · ${persona.razon_social}` : persona.razon_social;
+      const razon = elemento("p", texto);
+      razon.className = "razon-social";
+      item.append(razon);
+    }
+    item.append(acciones);
     return item;
   }
 

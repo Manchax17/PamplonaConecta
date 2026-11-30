@@ -146,6 +146,11 @@ class Integracion(unittest.TestCase):
                 "nombre": "Carlos Gómez",
                 "programa": "Ingeniería de Sistemas",
                 "total_amigos_en_comun": 2,
+                "afinidad": "alta",
+                "puntaje": 24,
+                "mismo_programa": True,
+                "grado": 2,
+                "razon_social": "2 amigos en común y comparten Ingeniería de Sistemas",
                 "amigos_en_comun": [
                     {"id": 2, "nombre": "Ana Torres"},
                     {"id": 3, "nombre": "Luis Mendoza"},

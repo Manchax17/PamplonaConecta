@@ -125,7 +125,8 @@ class Social(unittest.TestCase):
         self.assertEqual(self.social(EDITAR, EDITADO), OK)
         self.entrar("maria")
         self.assertEqual(self.social("recomendaciones"), (200, {**original, "recomendaciones": [
-            {**ficha, "amigos_en_comun": [LUIS], "total_amigos_en_comun": 1},
+            {**ficha, "amigos_en_comun": [LUIS], "total_amigos_en_comun": 1,
+             "afinidad": "media", "puntaje": 14, "razon_social": "1 amigo en común y comparten Ingeniería de Sistemas"},
         ]}))
         perfil = self.perfil(4)
         self.assertEqual((perfil["amigos_en_comun"], perfil["total_amigos_en_comun"]), ([LUIS], 1))

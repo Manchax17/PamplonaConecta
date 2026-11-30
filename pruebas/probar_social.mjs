@@ -21,7 +21,7 @@ class Nodo {
 }
 
 let paginas = 0;
-async function pagina({fallar = false, prueba = "prueba-1", visitante = false, restringido = false} = {}) {
+async function pagina({fallar = false, prueba = "prueba-1", visitante = false, restringido = false, fichas} = {}) {
   const nodos = new Nodo(), ventana = new Nodo(), cambios = [], peticiones = [], moderacion = [];
   const aviso = restringido ? {aviso_restriccion: {total_reportes: 5}} : {};
   const clave = "pamplona_prueba_sesion";
@@ -53,15 +53,18 @@ async function pagina({fallar = false, prueba = "prueba-1", visitante = false, r
     else if (!autorizado) { estado = 401; datos = {error: "Inicia sesión para continuar."}; }
     else if (ruta === "autenticacion/sesion") datos = {usuario: persona(origen.cookie), ...aviso};
     else if (ruta === "recomendaciones" && fallar) { estado = 500; datos = {error: "Error de recomendaciones."}; }
-    else if (ruta === "recomendaciones") datos = {recomendaciones: visitante && !moderacion.length ? [persona(4)] : []};
+    else if (ruta === "recomendaciones") datos = {recomendaciones: fichas ?? (visitante && !moderacion.length ? [persona(4)] : [])};
     else if (ruta === "solicitudes") datos = {solicitudes: []};
     else if (ruta === "mensajes") datos = {conversaciones: [], total_spam: 0};
     else if (ruta.startsWith("personas?")) datos = {personas: visitante ? [persona(4)] : []};
     else if (ruta.startsWith("mensajes/hilo?")) datos = {persona: persona(4), bandeja: "principal", mensajes: []};
     else if (ruta.startsWith("perfil?")) {
-      const ajeno = ruta === "perfil?id=4";
-      datos = {perfil: {...persona(ajeno ? 4 : origen.cookie), conexion: ajeno ? "ninguna" : "propia",
-        amigos: [], amigos_en_comun: [], amigos_publicos: true, restringido: ajeno && restringido}};
+      const cuenta = Number(ruta.split("=")[1]);
+      const ajeno = cuenta !== origen.cookie;
+      const amigosComunes = fichas?.find((ficha) => ficha.id === cuenta)?.amigos_en_comun ?? [];
+      datos = {perfil: {...persona(cuenta), conexion: ajeno ? "ninguna" : "propia", amigos: [],
+        amigos_en_comun: amigosComunes, total_amigos_en_comun: amigosComunes.length,
+        amigos_publicos: true, restringido: ajeno && restringido}};
     } else if (ruta === "perfil/editar") cambios.push([origen.cookie, JSON.parse(body)]);
     else if (ruta === "reportes" || ruta === "ocultamientos") moderacion.push([ruta, JSON.parse(body)]);
     await origen.antesDeResponder(ruta);
@@ -137,6 +140,35 @@ async function abrirPerfilAjeno(p) {
   tarjeta.hijos.at(-1).hijos[0].emitir("click");
   await avanzar();
 }
+
+test("las recomendaciones de red extendida explican sin ofrecer puentes inexistentes", async () => {
+  const p = await pagina({fichas: [
+    {id: 4, nombre: "Cuenta 4", grado: 2, razon_social: "1 amigo en común y comparten Economía",
+      total_amigos_en_comun: 1, amigos_en_comun: [{id: 2, nombre: "Cuenta 2"}]},
+    {id: 6, nombre: "Cuenta 6", grado: 3, razon_social: "Conexión de tercer grado",
+      total_amigos_en_comun: 0, amigos_en_comun: []},
+  ]});
+  const [cercana, extendida] = p.id("recomendaciones").hijos;
+  assert.ok(extendida.hijos.some((n) => n.textContent === "Red extendida · Conexión de tercer grado"));
+  assert.ok(cercana.hijos.some((n) => n.textContent === "1 amigo en común y comparten Economía"));
+  assert.deepEqual(extendida.hijos.at(-1).hijos.map((n) => n.textContent), ["Ver perfil"]);
+  const [perfil, expandir] = cercana.hijos.at(-1).hijos;
+  assert.equal(perfil.textContent, "Ver perfil");
+  assert.equal(expandir.textContent, "1 amigo en común");
+  expandir.emitir("click");
+  await avanzar();
+  assert.deepEqual(p.id("dialogo-amigos").querySelector("div").hijos.at(-1).hijos.map((n) => n.textContent), ["Cuenta 2"]);
+
+  extendida.hijos.at(-1).hijos[0].emitir("click");
+  await avanzar();
+  assert.equal(p.perfil.open, true);
+  assert.ok(p.contenido.hijos.some((n) => n.textContent === "Conectar"));
+  p.contenido.hijos.find((n) => n.textContent === "Reportar usuario").emitir("click");
+  assert.equal(p.id("dialogo-reporte").open, true);
+  assert.deepEqual(p.peticiones.filter(([ruta]) => ruta.startsWith("perfil?")), [
+    ["perfil?id=4", "prueba-1"], ["perfil?id=6", "prueba-1"],
+  ]);
+});
 
 test("desde la búsqueda se abre el primer hilo y un borrador obsoleto no se envía", async () => {
   const p = await pagina({visitante: true});

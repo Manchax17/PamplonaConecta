@@ -18,6 +18,8 @@ swipl -q -s backend/servidor.pl -- 8093 backend/demo.sqlite --demo
 
 En **Mi perfil** puedes editar tu biografía y dejar de mostrar tu lista de amigos. La biografía y el programa siguen visibles a otras personas con sesión iniciada. Cada persona puede ver sus propios enlaces; para un tercero, un enlace solo es visible si ambas personas publican su lista. El detalle y el recuento de amigos en común usan únicamente enlaces visibles.
 
+Las recomendaciones usan caminos visibles de dos o tres saltos. Las tarjetas de **Red extendida** explican la conexión sin ofrecer un recuento ni un detalle de amigos en común. Puedes abrir el perfil y conectar como con cualquier otra recomendación. El [catálogo ficticio](docs/demo-profesor.md) permite probar ambos tipos de tarjeta.
+
 `--demo` añade credenciales conocidas a los usuarios de ejemplo que ya están en la base, sin reemplazar cuentas existentes. Úsalo solo con una base de demostración separada. Para una base nueva sin esos usuarios, ejecuta `sqlite3 -bail backend/local.sqlite < backend/esquema.sql` e inicia el servidor con `swipl -q -s backend/servidor.pl -- 8093 backend/local.sqlite` (sin `--demo`). Abre **Crear cuenta** y luego inicia sesión con esa cuenta. El arranque normal no instala credenciales de demostración.
 
 El servidor escucha solo en la máquina local. Si el puerto 8093 está ocupado, cambia el puerto en el comando y en la URL. No abras `index.html` directamente.
@@ -62,9 +64,9 @@ sqlite3 -bail "$base" < backend/esquema.sql &&
 swipl -q -s backend/diagnostico_sld.pl -- "$base" 1 4
 ```
 
-La traza resuelve las cláusulas de `motor_logico:sugerencia/4` sobre el mismo grafo visible de la API. Muestra cláusulas, unificaciones, alternativas y fallos; en esta demo devuelve los puentes `2` y `3`. `member/2` y `dif/2` aparecen como primitivas; `SLDNF` marca la negación por fallo finito, separada de los pasos SLD positivos.
+La traza resuelve solo las cláusulas de segundo grado de `motor_logico:sugerencia/4`, con las mismas reglas de visibilidad de aristas que la API. No busca rutas de tercer grado ni calcula puntajes. Muestra cláusulas, unificaciones, alternativas y fallos; en esta demo devuelve los puentes `2` y `3`. `member/2` y `dif/2` aparecen como primitivas; `SLDNF` marca la negación por fallo finito, separada de los pasos SLD positivos.
 
-El diagnóstico abre SQLite en modo de lectura y solo muestra IDs. No consulta cuentas, recuperaciones ni mensajes. Tampoco evalúa los filtros posteriores de moderación u ocultamiento: una prueba lógica no garantiza que se muestre la tarjeta. La interfaz conserva la explicación social de **Amigos en común**, no la traza técnica. El código de salida es `0` si termina (incluso sin recomendación), `2` si la ruta o los participantes son inválidos, `3` si se alcanza el límite de la traza y `1` si no puede leer el grafo o resolver la regla.
+El diagnóstico abre SQLite en modo de lectura y solo muestra IDs. No consulta cuentas, recuperaciones ni mensajes. Tampoco evalúa los filtros posteriores de moderación u ocultamiento: una prueba lógica no garantiza que se muestre la tarjeta. La interfaz muestra una explicación social, no la traza técnica. El código de salida es `0` si termina (incluso sin recomendación), `2` si la ruta o los participantes son inválidos, `3` si se alcanza el límite de la traza y `1` si no puede leer el grafo o resolver la regla.
 
 ## Contrato de la API
 
@@ -73,7 +75,7 @@ El diagnóstico abre SQLite en modo de lectura y solo muestra IDs. No consulta c
 | `POST /api/autenticacion/registro` | Recibe `nombre`, `programa`, `correo` y `clave`; devuelve `usuario_id` sin iniciar sesión. |
 | `POST /api/autenticacion/ingreso` | Recibe `correo` y `clave`; devuelve `usuario` y `prueba_sesion`, y crea una cookie de sesión HttpOnly y SameSite=Strict. |
 | `GET /api/autenticacion/sesion` | Devuelve el `usuario` de la sesión o un 401. Tanto esta ruta como `ingreso` incluyen `aviso_restriccion.total_reportes` solo si la cuenta autenticada está restringida. |
-| `GET /api/recomendaciones` | Devuelve `usuario` y `recomendaciones` con el detalle de amigos en común visibles. |
+| `GET /api/recomendaciones` | Devuelve `usuario` de la sesión y `recomendaciones` de segundo y tercer grado, por puntaje descendente y luego ID ascendente. No acepta un espectador distinto. |
 | `GET /api/personas?q=…` | Devuelve hasta 25 `personas` distintas de quien consulta, por nombre o programa (1–120 caracteres). Cada resultado contiene solo `id`, `nombre` y `programa`. |
 | `GET /api/perfil?id=…` | Devuelve `perfil` con la biografía, el programa, los amigos visibles y el estado de la conexión. No incluye correo; la lista privada ajena se devuelve vacía. Solo los perfiles restringidos incluyen `restringido: true`. |
 | `POST /api/perfil/editar` | Recibe `biografia` (hasta 500 caracteres) y `amigos_publicos` (booleano). Solo modifica el perfil de la sesión. |
@@ -88,6 +90,8 @@ El diagnóstico abre SQLite en modo de lectura y solo muestra IDs. No consulta c
 | `POST /api/autenticacion/salir` | Recibe `{}`, revoca la sesión y borra la cookie. |
 | `POST /api/autenticacion/recuperar` | En modo demo recibe `correo` y responde 202 con el mismo `mensaje` para direcciones válidas registradas o no. No devuelve el enlace. |
 | `POST /api/autenticacion/restablecer` | En modo demo recibe `token` y `clave`; devuelve `mensaje` al cambiarla o un 400 si el enlace o la clave son inválidos. |
+
+Cada recomendación conserva `id`, `nombre`, `programa`, `amigos_en_comun` y `total_amigos_en_comun`. Agrega `afinidad`, `puntaje`, `mismo_programa`, `razon_social` y `grado` (la distancia visible mínima, 2 o 3). No devuelve rutas, enlaces privados ni información de los reportes. Consulta el [contrato del motor](docs/reglas-prolog.md) para ver los pesos y filtros.
 
 Las dos operaciones de recuperación responden 503 sin `--demo`. Las rutas sociales requieren sesión; sin ella responden 401.
 
@@ -104,6 +108,7 @@ node --check frontend/src/social.js
 node --check frontend/src/moderacion.js
 node --check frontend/src/mensajes.js
 node --test --test-reporter=dot pruebas/probar_*.mjs
+swipl -q -g run_tests -t halt -s pruebas/reglas_sociales.pl
 ```
 
-Las pruebas levantan SWI-Prolog con SQLite temporal y verifican cuentas, recuperación local, solicitudes, privacidad y reclasificación de mensajes. También ejecutan el diagnóstico por terminal. Las pruebas de DOM cubren las pestañas y los cambios de sesión durante consultas y envíos.
+Las pruebas levantan SWI-Prolog con SQLite temporal y verifican cuentas, recuperación local, solicitudes, recomendaciones, privacidad y reclasificación de mensajes. También ejecutan el diagnóstico por terminal. Las pruebas de DOM cubren las tarjetas, las pestañas y los cambios de sesión durante consultas y envíos.
