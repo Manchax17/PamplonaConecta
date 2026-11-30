@@ -78,7 +78,7 @@ body:has(#comunidad:not([hidden])) .cabecera { padding-inline: max(1rem, calc((1
 .bandeja-columnas { display: grid; grid-template-columns: minmax(14rem, 1fr) minmax(0, 2fr) minmax(15rem, 1.2fr); gap: 1rem; align-items: start; }
 .bandeja-panel { min-width: 0; padding: 1rem; border: 1px solid #dce2ec; border-radius: 0.75rem; background: white; }
 .bandeja-panel .pestanas { margin-block: 0 1rem; }
-#panel-bandeja { display: grid; gap: 0.5rem; }
+#panel-bandeja { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
 #filtro-mensajes { box-sizing: border-box; width: 100%; padding: 0.4rem; }
 #total-spam { font-weight: 700; }
 #lista-mensajes, #historial-mensajes { list-style: none; padding: 0; margin: 0; }

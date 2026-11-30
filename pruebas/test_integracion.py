@@ -129,13 +129,14 @@ class Integracion(unittest.TestCase):
         tipo, html = self.leer("/")
         self.assertEqual(tipo, "text/html")
         self.assertIn('src="/src/cliente_api.js"', html)
-        self.assertIn('href="/estilos.css"', html)
+        self.assertIn('href="/estilos.css?v=2"', html)
         _, social = self.leer("/src/social.js")
         self.assertIn('"recomendaciones"', social)
         self.assertIn('id="form-ingreso"', html)
         self.assertIn('id="form-registro"', html)
-        tipo_css, _ = self.leer("/estilos.css")
+        tipo_css, css = self.leer("/estilos.css?v=2")
         self.assertEqual(tipo_css, "text/css")
+        self.assertEqual(self.leer("/estilos.css"), (tipo_css, css))
 
     def test_prolog_recomienda_amigos_de_amigos_con_sus_puentes(self):
         self.assertEqual(self.ingresar()[0], 200)
