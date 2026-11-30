@@ -192,6 +192,36 @@ test(escrituras_solo_en_transaccion,
     assertion(R3 = excepcion(error(permission_error(transaction, base_prolog, Db), _))),
     hechos(Db, []), con_transaccion(Db, siguiente_id(Db, usuarios, 1)).
 
+test(ambito_swi_no_crea_ni_altera_el_candado,
+     [setup(ruta_temporal(Dir, Db)), cleanup(limpiar(Dir)),
+      forall(member(Ambito, [transaction,snapshot]))]) :-
+    directory_file_path(Dir, 'otra.db', Otra),
+    resultado(call(Ambito, crear_db(Otra, [])), Creacion),
+    assertion(Creacion = excepcion(error(permission_error(create, base_prolog, Otra), _))),
+    assertion(\+ exists_file(Otra)),
+    crear_db(Db, []), atom_concat(Db, '.persistencia.lock', Candado),
+    resultado(call(Ambito, iniciar_db(Db)), Apertura),
+    assertion(Apertura = excepcion(error(permission_error(attach, base_prolog, Db), _))),
+    assertion(\+ exists_file(Candado)),
+    iniciar_db(Db), resultado(call(Ambito, cerrar_db), Cierre),
+    assertion(Cierre = excepcion(error(permission_error(close, base_prolog, activa), _))),
+    otro_proceso(Db, Estado, Salida, Errores),
+    assertion(Estado-Salida-Errores == exit(73)-""-""),
+    assertion(con_lectura(Db, \+ hecho(Db, _))).
+
+test(ambito_swi_no_ejecuta_ni_publica_la_escritura,
+     [setup(ruta_temporal(Dir, Db)), cleanup(limpiar(Dir)),
+      forall(member(Ambito, [transaction,snapshot]))]) :-
+    crear_db(Db, []), iniciar_db(Db), read_file_to_string(Db, Antes, []),
+    Marca = marca(no),
+    resultado(call(Ambito, con_transaccion(Db,
+        ( nb_setarg(1, Marca, si), siguiente_id(Db, usuarios, 1),
+          agregar(Db, usuario(1,"A","P")) ))), Cambio),
+    assertion(Cambio = excepcion(error(permission_error(transaction, base_prolog, Db), _))),
+    assertion(Marca == marca(no)),
+    read_file_to_string(Db, Antes, []), hechos(Db, []),
+    con_transaccion(Db, siguiente_id(Db, usuarios, 1)).
+
 asignar(Db) :-
     con_transaccion(Db, (siguiente_id(Db, usuarios, Id), agregar(Db, usuario(Id,"A","P")))).
 
@@ -241,8 +271,11 @@ otro_proceso(Db, Estado, Salida, Errores) :-
     format(atom(Objetivo),
         'catch((iniciar_db(~q),cerrar_db),error(permission_error(lock,source_sink,_),_),halt(73))',
         [Db]),
+    ejecutar_hijo(Modulo, Objetivo, [], Estado, Salida, Errores).
+
+ejecutar_hijo(Modulo, Objetivo, Entorno, Estado, Salida, Errores) :-
     process_create(path(swipl), ['-q','-f',none,'-s',Modulo,'-g',Objetivo,'-t',halt],
-                   [stdout(pipe(Out)), stderr(pipe(Err)), process(P)]),
+                   [environment(Entorno), stdout(pipe(Out)), stderr(pipe(Err)), process(P)]),
     setup_call_cleanup(true, read_string(Out, _, Salida), close(Out)),
     setup_call_cleanup(true, read_string(Err, _, Errores), close(Err)),
     process_wait(P, Estado).
@@ -256,5 +289,57 @@ test(candado_entre_procesos,
     otro_proceso(Db, Libre, S2, E2),
     assertion(Libre-S2-E2 == exit(0)-""-""),
     hechos(Db, []).
+
+% Ejecutable falso solo en el PATH del hijo; observa instantáneas, no simula fsync.
+sync_de_prueba(Dir, Modulo) :-
+    directory_file_path(Dir, sync, Sync),
+    format(string(Programa), "#!/usr/bin/env swipl\n\c
+        :- use_module(~q).\n\c
+        :- initialization(main, main).\n\c
+        main :- current_prolog_flag(os_argv, Args), append(_, ['--', Ruta], Args),\n\c
+            getenv('SYNC_DB', Db), file_directory_name(Db, Dir),\n\c
+            ( exists_file(Db) -> leer_archivo(Db, Visible) ; Visible = ausente ),\n\c
+            ( Ruta == Dir -> Fase = directorio, Evento = directorio(Visible)\n\c
+            ; file_directory_name(Ruta, Dir), Ruta \\== Db, leer_archivo(Ruta, Datos),\n\c
+              Fase = archivo, Evento = archivo(Datos, Visible) ),\n\c
+            directory_file_path(Dir, eventos, Log),\n\c
+            setup_call_cleanup(open(Log, append, S), format(S, '~~q.~~n', [Evento]), close(S)),\n\c
+            ( getenv('SYNC_FALLO', Fase) -> halt(39) ; true ).\n", [Modulo]),
+    escribir(Sync, write, Programa), chmod(Sync, 0o700).
+
+caso_sync(crear, Db, Datos, ausente, crear_db(Db, Datos), \+ exists_file(Db)).
+caso_sync(reemplazar, Db, [Dato], [], Escribir, Comprobar) :-
+    crear_db(Db, []), iniciar_db(Db), cerrar_db,
+    Escribir = (iniciar_db(Db), con_transaccion(Db,
+        (siguiente_id(Db, usuarios, 1), agregar(Db, Dato)))),
+    Comprobar = (\+ hecho(Db, _), catch(con_transaccion(Db,
+        (siguiente_id(Db, usuarios, 1), throw(id_intacto))), id_intacto, true)).
+
+esperado_sync(ok, Datos, _, exit(0)-"publicado\n", [directorio(Datos)], Datos).
+esperado_sync(archivo, _, Antes, exit(39)-"", [], Antes).
+esperado_sync(directorio, Datos, _, killed(9)-"", [directorio(Datos)], Datos).
+
+leer_evento(S, Evento) :- read_term(S, Evento, []).
+
+test(sync_ordena_publicacion_y_no_confirma_fallos,
+     [setup(ruta_temporal(Dir, _)), cleanup(limpiar(Dir)),
+      forall((member(Operacion, [crear,reemplazar]), member(Fallo, [ok,archivo,directorio])))]) :-
+    directory_file_path(Dir, 'datos sync;1.db', Db),
+    Datos = [usuario(1,"A","P")],
+    caso_sync(Operacion, Db, Datos, Antes, Escribir, Comprobar),
+    ( Operacion-Fallo == reemplazar-archivo -> read_file_to_string(Db, Original, []) ; true ),
+    module_property(persistencia, file(Modulo)), sync_de_prueba(Dir, Modulo),
+    getenv('PATH', Path), atomic_list_concat([Dir, Path], ':', PathHijo),
+    format(atom(Objetivo), '~q', [catch((Escribir,writeln(publicado)),
+        error(process_error(sync,exit(39)),_), (Comprobar,halt(39)))]),
+    ejecutar_hijo(Modulo, Objetivo, ['PATH'=PathHijo,'SYNC_DB'=Db,'SYNC_FALLO'=Fallo],
+                  Estado, Salida, Errores),
+    esperado_sync(Fallo, Datos, Antes, Esperado, Cola, Final),
+    assertion(Estado-Salida-Errores == Esperado-""),
+    directory_file_path(Dir, eventos, Log),
+    setup_call_cleanup(open(Log, read, S),
+        (maplist(leer_evento(S), [archivo(Datos,Antes)|Cola]), leer_evento(S, end_of_file)), close(S)),
+    ( Final == ausente -> assertion(\+ exists_file(Db)) ; leer_archivo(Db, Final) ),
+    ( Operacion-Fallo == reemplazar-archivo -> read_file_to_string(Db, Original, []) ; true ).
 
 :- end_tests(persistencia).

@@ -6,6 +6,7 @@
 
 :- use_module(library(error)).
 :- use_module(library(filesex), [chmod/2, link_file/3]).
+:- use_module(library(process), [process_create/3, process_wait/2, process_kill/2]).
 
 :- meta_predicate con_lectura(+, 0), con_transaccion(+, 0), con_temporal(+, 2).
 :- dynamic adjunta/2, fila/1, contador/2, cambio/0.
@@ -67,7 +68,14 @@ exigir_adjunta(Ruta) :-
     (   adjunta(Ruta, _) -> true ; existence_error(base_prolog_activa, Ruta) ).
 
 fuera_de_ambito(Operacion, Ruta) :-
-    (   ambito(_, _) -> permission_error(Operacion, base_prolog, Ruta) ; true ).
+    (   ambito(_, _) -> permission_error(Operacion, base_prolog, Ruta)
+    ;   fuera_de_transaccion_swi(Operacion, Ruta)
+    ).
+
+% Detecta también ámbitos vacíos y snapshots: el sistema de archivos no
+% participa en el rollback de SWI ni el candado sigue su visibilidad dinámica.
+fuera_de_transaccion_swi(Operacion, Ruta) :-
+    (   transaction_updates(_) -> permission_error(Operacion, base_prolog, Ruta) ; true ).
 
 % Fuera de un Goal delimitado, la enumeración captura una sola vista y luego
 % deja libre el mutex, incluso si el llamante conserva puntos de elección.
@@ -127,6 +135,7 @@ leer_archivo(Archivo, Hechos) :-
 
 crear_db(Archivo, Hechos) :-
     ruta_absoluta(Archivo, Ruta),
+    fuera_de_transaccion_swi(create, Ruta),
     verificar_directorio(Ruta),
     exigir_nuevo(Ruta),
     must_be(list, Hechos),
@@ -200,8 +209,8 @@ hecho_valido(mensaje(I, A, B, T, E)) :-
     integer(I), integer(A), integer(B), string(T), integer(E).
 hecho_valido(buzon_demo(C, T, E)) :- string(C), string(T), integer(E).
 
-% POSIX local, directorio de confianza y sin sustituciones externas. No usar
-% alias por enlaces duros para una DB: el candado identifica la ruta publicada.
+% Linux local, GNU coreutils (sync en PATH de confianza) y directorio sin
+% sustituciones externas. El candado identifica la ruta: no usar alias duros.
 ruta_absoluta(Archivo, Ruta) :-
     must_be(text, Archivo),
     absolute_file_name(Archivo, Ruta),
@@ -248,8 +257,7 @@ abrir_candado(Ruta, Lock) :-
 
 publicar_candado(Candado, Temporal, Stream) :-
     close(Stream),
-    catch(link_file(Temporal, Candado, hard), Error,
-          ( existe_ruta(Candado) -> true ; throw(Error) )).
+    sig_atomic(publicar_sincronizado(candado, Temporal, Candado)).
 
 % tmp_file_stream usa O_EXCL y crea un archivo privado (0600 en POSIX, antes
 % de umask). tmp_dir es local al hilo y solo cambia durante la creación.
@@ -272,13 +280,35 @@ escribir_y_publicar(Operacion, Ruta, Hechos, Marcas, Temporal, Stream) :-
     write_term(Stream, snapshot_prolog(1, Marcas, Hechos),
                [quoted(true), ignore_ops(true), fullstop(true), nl(true), character_escapes(true)]),
     close(Stream),  % Detectar errores de escritura antes del único cambio visible.
-    publicar(Operacion, Temporal, Ruta).
+    publicar_sincronizado(Operacion, Temporal, Ruta).
 
+publicar_sincronizado(Operacion, Temporal, Ruta) :-
+    file_directory_name(Ruta, Dir),
+    sincronizar(Temporal),
+    publicar(Operacion, Temporal, Ruta),
+    catch(sincronizar(Dir), _, terminar_por_durabilidad).
+
+sincronizar(Ruta) :-
+    % GNU sync con un operando usa fsync(2), también para el directorio.
+    process_create(path(sync), ['--', Ruta], [stdout(null), stderr(null), process(Pid)]),
+    process_wait(Pid, Estado),
+    (   Estado == exit(0) -> true
+    ;   throw(error(process_error(sync, Estado), context(sincronizar/1, Ruta)))
+    ).
+
+terminar_por_durabilidad :-
+    % Ya se publicó. No desenrollar la transacción ni soltar el mutex con
+    % memoria y disco divergentes: SIGKILL detiene también a los otros hilos.
+    current_prolog_flag(pid, Pid),
+    catch(ignore(process_kill(Pid, kill)), _, true),
+    halt(74).
+
+publicar(candado, Temporal, Candado) :-
+    catch(link_file(Temporal, Candado, hard), Error,
+          ( existe_ruta(Candado) -> true ; throw(Error) )).
 publicar(crear, Temporal, Ruta) :-
     % link(2) publica solo si no existe el destino, incluso ante otros procesos.
     catch(link_file(Temporal, Ruta, hard), Error, (exigir_nuevo(Ruta), throw(Error))).
 publicar(reemplazar, Temporal, Ruta) :-
     archivo_privado(Ruta),
-    % rename(2) es atómico en el mismo sistema de archivos. No hay fsync de
-    % archivo/directorio: esto no promete supervivencia ante pérdida de energía.
     rename_file(Temporal, Ruta).
