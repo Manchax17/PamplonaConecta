@@ -1,18 +1,28 @@
 # Pamplona Conecta: mensajes, perfiles y amistades
 
-Inicia sesión para enviar mensajes, buscar personas y confirmar amistades. SWI-Prolog sirve la página y la API en el mismo origen y conserva los datos en una instantánea nativa de Prolog.
+Pamplona Conecta permite iniciar sesión, buscar personas, confirmar amistades y enviar mensajes. SWI-Prolog sirve la página y la API en el mismo origen. Los datos se guardan en una instantánea nativa de Prolog; no se necesita instalar un motor SQL ni traer una base existente.
 
-## Inicio rápido: probar la aplicación con el catálogo ficticio
+## Inicio rápido: arrancar con 100 cuentas de prueba
 
-Para una prueba local, usa Linux, SWI-Prolog, GNU `sync` en un `PATH` de confianza y un sistema de archivos local que admita enlaces duros. La portabilidad del almacenamiento fuera de este entorno no está verificada. Desde la raíz del proyecto, crea una base nueva y arranca la aplicación normal:
+Usa Linux con SWI-Prolog (`swipl`), GNU `sync` en un `PATH` de confianza y un sistema de archivos local que admita enlaces duros. En Windows, para probar la app desde WSL, ejecuta los comandos en la terminal de la distribución Linux y guarda la base dentro de WSL, no en `/mnt/c`. Windows nativo no está verificado.
 
-```bash
-base="$(mktemp -d)/red.db"
-swipl -q -s scripts/poblar_red.pl -- --salida "$base" &&
-  swipl -q -s backend/servidor.pl -- 8094 "$base"
-```
+1. Abre una terminal en la raíz de `pamplona-conecta`, donde están `backend/`, `frontend/` y `scripts/`. Ejecuta:
 
-Abre <http://127.0.0.1:8094/> y entra como `maria@unipamplona.edu.co` con la contraseña ficticia `PamplonaDemo2026!`. El [guion para el profesor](docs/demo-profesor.md) describe las 100 cuentas, las recomendaciones de Carlos y Vera, y las bandejas de mensajes. No se necesita `--demo` ni `--inspector` para usar la aplicación normal.
+   ```bash
+   base="$(mktemp -d)/red.db" &&
+     swipl -q -s scripts/poblar_red.pl -- --salida "$base" &&
+     swipl -q -s backend/servidor.pl -- 8094 "$base"
+   ```
+
+   `poblar_red.pl` genera una base nueva con el catálogo ficticio e imprime la ruta. El servidor abre ese mismo archivo. Aunque termina en `.db`, su formato es Prolog. No agregues `--demo` ni `--inspector` para este arranque.
+2. Cuando aparezca la URL en la terminal, abre <http://127.0.0.1:8094/> en tu navegador. No abras `frontend/index.html` directamente. Entra con `maria@unipamplona.edu.co` y la contraseña ficticia `PamplonaDemo2026!`.
+3. En **Personas que quizás conozcas**, abre **2 amigos en común** en la tarjeta de Carlos Gómez. Deben aparecer **Ana Torres y Luis Mendoza**. El [guion para el profesor](docs/demo-profesor.md) incluye más casos de recomendaciones, privacidad y mensajes.
+
+Deja el servidor abierto mientras uses la app y detenlo con `Ctrl+C`. Si el puerto está ocupado, cambia `8094` tanto en el comando como en la URL. Para conservar los cambios al reiniciar, guarda la ruta de la base y vuelve a ejecutar solo el comando del servidor con esa ruta. Repetir el bloque completo genera otra base desde cero.
+
+### De dónde salen las credenciales de prueba
+
+El correo de María viene de [`datos/catalogo-social.json`](datos/catalogo-social.json). [`backend/semillas.pl`](backend/semillas.pl) define la contraseña ficticia y guarda únicamente su hash en la base generada. El [cliente web](frontend/src/cliente_api.js) envía los datos del formulario a `POST /api/autenticacion/ingreso`; el [backend](backend/autenticacion.pl) verifica la contraseña. El frontend no lee la base ni recibe el hash.
 
 ## Probar la demo pequeña con recuperación local
 
@@ -40,7 +50,7 @@ El servidor escucha solo en la máquina local. Si el puerto 8093 está ocupado, 
 
 1. Busca a alguien por su nombre. Abre **Ver perfil → Enviar mensaje** y escribe el primer mensaje.
 2. Vuelve a **Mis mensajes** para abrir la conversación desde **Mensajes** o **SPAM**. Puedes filtrar por contacto y usar **Ver mensajes anteriores** para ampliar el historial.
-3. Pulsa **Actualizar mensajes** para ver nuevos mensajes o cambios de bandeja. La demo no inserta conversaciones de ejemplo: envía un mensaje y entra con la cuenta destinataria para leerlo.
+3. Pulsa **Actualizar mensajes** para ver nuevos mensajes o cambios de bandeja. El catálogo de 100 cuentas incluye conversaciones de ejemplo; en la demo pequeña (`--demo`), envía un mensaje y entra con la cuenta destinataria para leerlo.
 
 Solo pasa a **SPAM** una conversación en la que recibiste al menos un mensaje de una cuenta restringida que no es tu amiga. Una conversación solo saliente o entre amigos permanece en **Mensajes**. El quinto reporte de una cuenta distinta puede mover un hilo a **SPAM**; aceptar la amistad lo devuelve a **Mensajes** sin tocar el historial. El aviso no revela quién reportó ni el contenido de los reportes.
 
@@ -137,6 +147,7 @@ node --check frontend/src/mensajes.js
 node --check frontend/src/inspector.js
 node --test --test-reporter=dot pruebas/probar_*.mjs
 swipl -q -g run_tests -t halt -s pruebas/reglas_sociales.pl
+python3 -B -m unittest discover -s pruebas -p 'test_*.py'
 ```
 
-Las pruebas nativas usan bases temporales de Prolog. Las pruebas de DOM cubren las tarjetas, las pestañas y los cambios de sesión durante consultas y envíos. La adaptación de las pruebas HTTP de Python al formato nativo está pendiente.
+Ejecuta los comandos desde la raíz del proyecto. Las pruebas de Prolog y las pruebas HTTP de Python usan bases nativas temporales; no requieren datos locales preexistentes. Las pruebas de DOM verifican tarjetas, pestañas y cambios de sesión durante consultas y envíos.
