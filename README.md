@@ -2,6 +2,8 @@
 
 Pamplona Conecta permite iniciar sesión, buscar personas, confirmar amistades y enviar mensajes. SWI-Prolog sirve la página y la API en el mismo origen. Los datos se guardan en una instantánea nativa de Prolog; no se necesita instalar un motor SQL ni traer una base existente.
 
+Para entender cómo arranca el servidor, cómo se atiende una petición y dónde se guardan los datos, consulta la [guía de arquitectura (PDF)](docs/Pamplona_Conecta_Arquitectura.pdf).
+
 ## Inicio rápido: arrancar con 100 cuentas de prueba
 
 Usa Linux con SWI-Prolog (`swipl`), GNU `sync` en un `PATH` de confianza y un sistema de archivos local que admita enlaces duros. En Windows, para probar la app desde WSL, ejecuta los comandos en la terminal de la distribución Linux y guarda la base dentro de WSL, no en `/mnt/c`. Windows nativo no está verificado.
