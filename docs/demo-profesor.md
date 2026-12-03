@@ -4,7 +4,9 @@ Crea una base de prueba con **100 usuarios ficticios**, diez programas, 400 amis
 
 ## 1. Crear y abrir la demo
 
-Desde la raíz del proyecto, con SWI-Prolog en Linux, GNU `sync` y un sistema de archivos local:
+Con SWI-Prolog en Linux o WSL, GNU `sync` y un sistema de archivos local, desde la raíz ejecuta `./iniciar-demo.sh`. Opcionalmente indica el puerto: `./iniciar-demo.sh 8095`. El script también funciona por su ruta desde otro directorio. Si el puerto elegido está ocupado, reintenta una vez con un puerto libre elegido por el sistema y la misma base. Tras iniciar intenta abrir la URL local con `xdg-open` o `wslview`; si no puede, abre manualmente la URL mostrada. La apertura se ejecuta independientemente: detener el servidor no cierra el navegador ni cancela una apertura pendiente. Muestra la URL efectiva, las credenciales ficticias y la ruta de la base; detén el servidor con `Ctrl+C`. Cada ejecución crea una demo independiente en un directorio temporal privado y no reemplaza bases existentes.
+
+También puedes usar los comandos manuales desde la raíz del proyecto:
 
 ```bash
 directorio_demo="$(mktemp -d)"

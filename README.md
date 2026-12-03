@@ -8,6 +8,8 @@ Para entender cómo arranca el servidor, cómo se atiende una petición y dónde
 
 Usa Linux con SWI-Prolog (`swipl`), GNU `sync` en un `PATH` de confianza y un sistema de archivos local que admita enlaces duros. En Windows, para probar la app desde WSL, ejecuta los comandos en la terminal de la distribución Linux y guarda la base dentro de WSL, no en `/mnt/c`. Windows nativo no está verificado.
 
+Para el arranque automático, desde la raíz ejecuta `./iniciar-demo.sh` (o `./iniciar-demo.sh 8095` para elegir otro puerto). Si el puerto elegido está ocupado, intenta una sola vez con un puerto libre elegido por el sistema, usando la misma base. Tras iniciar, intenta abrir la URL local con `xdg-open` o `wslview`; si no puede, ábrela manualmente. El proceso que abre el navegador se independiza del servidor: `Ctrl+C` detiene el servidor, no cierra el navegador ni cancela una apertura pendiente. Muestra la URL efectiva, las credenciales ficticias y la ruta de la base; termina con `Ctrl+C`. Cada ejecución crea una demo independiente en un directorio temporal privado, sin reemplazar tu base. También puedes ejecutar el script por su ruta desde otro directorio. Los comandos manuales siguen disponibles:
+
 1. Abre una terminal en la raíz de `pamplona-conecta`, donde están `backend/`, `frontend/` y `scripts/`. Ejecuta:
 
    ```bash
