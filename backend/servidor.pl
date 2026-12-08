@@ -22,6 +22,7 @@
 :- http_handler(root('src/social.js'), http_reply_file(pamplona_frontend('src/social.js'), []), [method(get)]).
 :- http_handler(root('src/moderacion.js'), http_reply_file(pamplona_frontend('src/moderacion.js'), []), [method(get)]).
 :- http_handler(root('src/mensajes.js'), http_reply_file(pamplona_frontend('src/mensajes.js'), []), [method(get)]).
+:- http_handler(root('src/tutorial.js'), http_reply_file(pamplona_frontend('src/tutorial.js'), []), [method(get)]).
 :- http_handler(root(inspector), servir_inspector('inspector.html'), [method(get)]).
 :- http_handler(root('inspector.css'), servir_inspector('inspector.css'), [method(get)]).
 :- http_handler(root('src/inspector.js'), servir_inspector('src/inspector.js'), [method(get)]).
