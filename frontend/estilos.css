@@ -106,3 +106,166 @@ body:has(#comunidad:not([hidden])) .cabecera { padding-inline: max(1rem, calc((1
   .bandeja-columnas { grid-template-columns: minmax(0, 1fr); }
   #form-mensaje { grid-template-columns: minmax(0, 1fr); }
 }
+
+.acciones-cabecera {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.boton-tutorial {
+  font-size: 0.9rem;
+  border-color: #dce2ec;
+  color: #172744;
+}
+
+.boton-tutorial:hover {
+  border-color: #9f2537;
+  color: #9f2537;
+}
+
+.coachmark-capa[hidden] { display: none; }
+
+.coachmark-capa {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  pointer-events: none;
+}
+
+.coachmark-foco {
+  position: fixed;
+  border: 2px solid #9f2537;
+  border-radius: 0.65rem;
+  box-shadow: 0 0 0 9999px rgba(23, 39, 68, 0.58), 0 0 0 4px rgba(159, 37, 55, 0.25);
+  transition: top 220ms ease, left 220ms ease, width 220ms ease, height 220ms ease;
+  pointer-events: none;
+}
+
+.coachmark-tarjeta {
+  position: fixed;
+  box-sizing: border-box;
+  width: min(22rem, calc(100vw - 1.5rem));
+  padding: 1rem 1.1rem;
+  border: 1px solid #dce2ec;
+  border-radius: 0.85rem;
+  background: white;
+  color: #172744;
+  box-shadow: 0 1rem 2.5rem rgba(23, 39, 68, 0.28);
+  pointer-events: auto;
+  transition: top 220ms ease, left 220ms ease;
+}
+
+.coachmark-encabezado {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+}
+
+.coachmark-progreso {
+  color: #9f2537;
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.coachmark-cerrar {
+  padding: 0.1rem 0.45rem;
+  border-color: transparent;
+  color: #485670;
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+.coachmark-cerrar:hover {
+  color: #172744;
+  background: #f5f7fa;
+}
+
+.coachmark-tarjeta h2 {
+  margin: 0 0 0.35rem;
+  font-size: 1.1rem;
+}
+
+.coachmark-tarjeta p {
+  margin: 0 0 1rem;
+  color: #485670;
+  font-size: 0.95rem;
+}
+
+.coachmark-acciones {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.coachmark-navegacion {
+  display: flex;
+  gap: 0.45rem;
+}
+
+.coachmark-omitir {
+  border-color: transparent;
+  color: #485670;
+  padding-inline: 0.4rem;
+}
+
+.coachmark-omitir:hover {
+  color: #172744;
+  text-decoration: underline;
+}
+
+.coachmark-primario {
+  background: #9f2537;
+  color: white;
+}
+
+.coachmark-acciones button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.coachmark-flecha {
+  position: absolute;
+  width: 0.75rem;
+  height: 0.75rem;
+  background: white;
+  border: 1px solid #dce2ec;
+  transform: rotate(45deg);
+}
+
+.coachmark-flecha[data-lado="arriba"] {
+  top: -0.42rem;
+  border-right: none;
+  border-bottom: none;
+}
+
+.coachmark-flecha[data-lado="abajo"] {
+  bottom: -0.42rem;
+  border-left: none;
+  border-top: none;
+}
+
+.coachmark-flecha[data-lado="izquierda"] {
+  left: -0.42rem;
+  border-top: none;
+  border-right: none;
+}
+
+.coachmark-flecha[data-lado="derecha"] {
+  right: -0.42rem;
+  border-bottom: none;
+  border-left: none;
+}
+
+.coachmark-flecha[hidden] { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .coachmark-foco, .coachmark-tarjeta { transition: none; }
+}

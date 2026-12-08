@@ -4,17 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Pamplona Conecta</title>
-  <link rel="stylesheet" href="/estilos.css?v=2">
+  <link rel="stylesheet" href="/estilos.css?v=3">
   <script type="module" src="/src/cliente_api.js"></script>
+  <script type="module" src="/src/tutorial.js"></script>
 </head>
 <body>
   <header class="cabecera">
     <strong>Pamplona Conecta</strong>
-    <div id="cuenta-activa" hidden>
-      <span id="usuario"></span>
-      <a href="#bandeja">Mis mensajes</a>
-      <button id="mi-perfil" type="button">Mi perfil</button>
-      <button id="salir" type="button">Cerrar sesión</button>
+    <div class="acciones-cabecera">
+      <button id="iniciar-tutorial" type="button" class="boton-tutorial" title="Ver recorrido guiado">Tutorial</button>
+      <div id="cuenta-activa" hidden>
+        <span id="usuario"></span>
+        <a href="#bandeja">Mis mensajes</a>
+        <button id="mi-perfil" type="button">Mi perfil</button>
+        <button id="salir" type="button">Cerrar sesión</button>
+      </div>
     </div>
   </header>
   <main>
@@ -170,5 +174,25 @@
       </template>
     </section>
   </main>
+
+  <div id="coachmark-capa" class="coachmark-capa" hidden aria-live="polite">
+    <div id="coachmark-foco" class="coachmark-foco" aria-hidden="true"></div>
+    <section id="coachmark-tarjeta" class="coachmark-tarjeta" role="dialog" aria-modal="false" aria-labelledby="coachmark-titulo" aria-describedby="coachmark-descripcion">
+      <div id="coachmark-flecha" class="coachmark-flecha" aria-hidden="true"></div>
+      <div class="coachmark-encabezado">
+        <span id="coachmark-progreso" class="coachmark-progreso"></span>
+        <button id="coachmark-cerrar" type="button" class="coachmark-cerrar" aria-label="Cerrar tutorial">×</button>
+      </div>
+      <h2 id="coachmark-titulo"></h2>
+      <p id="coachmark-descripcion"></p>
+      <div class="coachmark-acciones">
+        <button id="coachmark-omitir" type="button" class="coachmark-omitir">Omitir</button>
+        <div class="coachmark-navegacion">
+          <button id="coachmark-anterior" type="button">Anterior</button>
+          <button id="coachmark-siguiente" type="button" class="coachmark-primario">Siguiente</button>
+        </div>
+      </div>
+    </section>
+  </div>
 </body>
 </html>
