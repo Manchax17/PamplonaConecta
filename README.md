@@ -8,6 +8,32 @@ Pamplona Conecta es una red académica para estudiantes que quieren ampliar su c
 
 La interfaz web en JavaScript se apoya en un servidor SWI-Prolog que guarda los datos en instantáneas nativas y calcula las recomendaciones mediante reglas. El motor busca conexiones a dos o tres saltos usando solo las amistades visibles para quien consulta. Cada sugerencia muestra los amigos en común que puedes ver o señala una conexión de red extendida, sin revelar vínculos privados.
 
+## La aplicación en funcionamiento
+
+Estas son capturas reales de la aplicación en ejecución con datos ficticios de demostración, no maquetas.
+
+### Recomendaciones explicables
+
+La sugerencia de Carlos Gómez explica por qué aparece: el detalle muestra a Ana Torres y Luis Mendoza como los dos amigos en común visibles.
+
+![Detalle de la recomendación de Carlos Gómez con Ana Torres y Luis Mendoza como amigos en común visibles](docs/capturas/recomendaciones.png)
+
+### Mensajes y SPAM
+
+La bandeja principal de **Mis mensajes** muestra abierta la conversación privada con Ana.
+
+![Bandeja principal de Mensajes con el hilo privado de Ana abierto](docs/capturas/mensajes.png)
+
+En la pestaña **SPAM**, se ve el mensaje entrante de Bruno junto al aviso de que su cuenta está restringida.
+
+![Hilo de Bruno en la bandeja SPAM con el mensaje recibido y el aviso de restricción](docs/capturas/spam.png)
+
+### Inspector de Prolog (laboratorio opcional)
+
+El inspector, separado de la interfaz habitual, muestra que se recomienda a Carlos con 24 puntos y cuatro rutas visibles.
+
+![Inspector de Prolog con el resultado de la recomendación de Carlos, 24 puntos y cuatro rutas visibles](docs/capturas/inspector-prolog.png)
+
 ## Prueba la demo
 
 Necesitas Linux o WSL, SWI-Prolog (`swipl`), GNU `sync` en un `PATH` de confianza y un sistema de archivos local que admita enlaces duros. En WSL, ejecuta los comandos dentro de la distribución Linux y guarda la base allí, no en `/mnt/c`. Windows nativo no está verificado.
