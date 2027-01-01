@@ -1,86 +1,117 @@
-# Pamplona Conecta: mensajes, perfiles y amistades
+# Pamplona Conecta
 
-Pamplona Conecta permite iniciar sesión, buscar personas, confirmar amistades y enviar mensajes. SWI-Prolog sirve la página y la API en el mismo origen. Los datos se guardan en una instantánea nativa de Prolog; no se necesita instalar un motor SQL ni traer una base existente.
+**Encuentra a tus compañeros de universidad y descubre qué te conecta con ellos.**
 
-Para entender cómo arranca el servidor, cómo se atiende una petición y dónde se guardan los datos, consulta la [guía de arquitectura (PDF)](docs/Pamplona_Conecta_Arquitectura.pdf).
+## Tu red universitaria, más allá de tu clase
 
-## Inicio rápido: arrancar con 100 cuentas de prueba
+Pamplona Conecta es una red académica para estudiantes que quieren ampliar su círculo. Crea una cuenta para buscar compañeros por nombre o programa, enviar y aceptar solicitudes de amistad y retomar conversaciones privadas desde su historial, con bandejas separadas de **Mensajes** y **SPAM**. Tú decides si compartes tu lista de amigos. También puedes quitar a alguien de tus sugerencias sin reportarlo o enviar un reporte confidencial. Un tutorial breve te guía por la interfaz.
 
-Usa Linux con SWI-Prolog (`swipl`), GNU `sync` en un `PATH` de confianza y un sistema de archivos local que admita enlaces duros. En Windows, para probar la app desde WSL, ejecuta los comandos en la terminal de la distribución Linux y guarda la base dentro de WSL, no en `/mnt/c`. Windows nativo no está verificado.
+La interfaz web en JavaScript se apoya en un servidor SWI-Prolog que guarda los datos en instantáneas nativas y calcula las recomendaciones mediante reglas. El motor busca conexiones a dos o tres saltos usando solo las amistades visibles para quien consulta. Cada sugerencia muestra los amigos en común que puedes ver o señala una conexión de red extendida, sin revelar vínculos privados.
 
-Para el arranque automático, desde la raíz ejecuta `./iniciar-demo.sh` (o `./iniciar-demo.sh 8095` para elegir otro puerto). Si el puerto elegido está ocupado, intenta una sola vez con un puerto libre elegido por el sistema, usando la misma base. Tras iniciar, intenta abrir la URL local con `xdg-open` o `wslview`; si no puede, ábrela manualmente. El proceso que abre el navegador se independiza del servidor: `Ctrl+C` detiene el servidor, no cierra el navegador ni cancela una apertura pendiente. Muestra la URL efectiva, las credenciales ficticias y la ruta de la base; termina con `Ctrl+C`. Cada ejecución crea una demo independiente en un directorio temporal privado, sin reemplazar tu base. También puedes ejecutar el script por su ruta desde otro directorio. Los comandos manuales siguen disponibles:
+## Prueba la demo
 
-1. Abre una terminal en la raíz de `pamplona-conecta`, donde están `backend/`, `frontend/` y `scripts/`. Ejecuta:
+Necesitas Linux o WSL, SWI-Prolog (`swipl`), GNU `sync` en un `PATH` de confianza y un sistema de archivos local que admita enlaces duros. En WSL, ejecuta los comandos dentro de la distribución Linux y guarda la base allí, no en `/mnt/c`. Windows nativo no está verificado.
 
-   ```bash
-   base="$(mktemp -d)/red.db" &&
-     swipl -q -s scripts/poblar_red.pl -- --salida "$base" &&
-     swipl -q -s backend/servidor.pl -- 8094 "$base"
-   ```
+1. Desde la raíz del repositorio, ejecuta `./iniciar-demo.sh`. El lanzador crea una base temporal con **100 cuentas ficticias** e intenta abrir la página local. Si no se abre, usa la URL que muestra la terminal.
+2. Entra como `maria@unipamplona.edu.co` con la contraseña de prueba `PamplonaDemo2026!`. En **Personas que quizás conozcas**, pulsa **2 amigos en común** en la tarjeta de Carlos Gómez: aparecen **Ana Torres y Luis Mendoza**.
+3. Abre **Mis mensajes** para comparar el hilo de Ana en **Mensajes** con el de Bruno en **SPAM**. Para consultar novedades, usa **Actualizar mensajes**: la bandeja no se actualiza en tiempo real.
 
-   `poblar_red.pl` genera una base nueva con el catálogo ficticio e imprime la ruta. El servidor abre ese mismo archivo. Aunque termina en `.db`, su formato es Prolog. No agregues `--demo` ni `--inspector` para este arranque.
-2. Cuando aparezca la URL en la terminal, abre <http://127.0.0.1:8094/> en tu navegador. No abras `frontend/index.html` directamente. Entra con `maria@unipamplona.edu.co` y la contraseña ficticia `PamplonaDemo2026!`.
-3. En **Personas que quizás conozcas**, abre **2 amigos en común** en la tarjeta de Carlos Gómez. Deben aparecer **Ana Torres y Luis Mendoza**. El [guion para el profesor](docs/demo-profesor.md) incluye más casos de recomendaciones, privacidad y mensajes.
+Detén el servidor con `Ctrl+C`. El [guion de la demo](docs/demo-profesor.md) incluye más casos de privacidad, moderación y recomendaciones, entre ellos una conexión de tercer grado.
 
-Deja el servidor abierto mientras uses la app y detenlo con `Ctrl+C`. Si el puerto está ocupado, cambia `8094` tanto en el comando como en la URL. Para conservar los cambios al reiniciar, guarda la ruta de la base y vuelve a ejecutar solo el comando del servidor con esa ruta. Repetir el bloque completo genera otra base desde cero.
+<details>
+<summary>Elegir puerto, arrancar sin apertura automática o conservar la base</summary>
 
-### De dónde salen las credenciales de prueba
+El lanzador también funciona por su ruta desde otro directorio. Puedes elegir puerto con `./iniciar-demo.sh 8095`. Si está ocupado, el script intenta una sola vez con un puerto libre asignado por el sistema y conserva la misma base. Muestra la URL efectiva, las credenciales ficticias y la ruta de la base. La apertura con `xdg-open` o `wslview` es independiente: `Ctrl+C` no cierra el navegador ni cancela una apertura pendiente.
 
-El correo de María viene de [`datos/catalogo-social.json`](datos/catalogo-social.json). [`backend/semillas.pl`](backend/semillas.pl) define la contraseña ficticia y guarda únicamente su hash en la base generada. El [cliente web](frontend/src/cliente_api.js) envía los datos del formulario a `POST /api/autenticacion/ingreso`; el [backend](backend/autenticacion.pl) verifica la contraseña. El frontend no lee la base ni recibe el hash.
+Para arrancar sin apertura automática, ejecuta desde la raíz:
 
-## Probar la demo pequeña con recuperación local
+```bash
+base="$(mktemp -d)/red.db" &&
+  swipl -q -s scripts/poblar_red.pl -- --salida "$base" &&
+  swipl -q -s backend/servidor.pl -- 8094 "$base"
+```
 
-Desde la raíz del proyecto:
+Abre <http://127.0.0.1:8094/> solo cuando quieras usar la interfaz. Si el puerto está ocupado, cambia `8094` en el comando y en la URL. No abras `frontend/index.html` directamente ni añadas `--demo` o `--inspector` a este arranque.
+
+`poblar_red.pl` genera una base nueva a partir del catálogo. Aunque el archivo termine en `.db`, contiene una instantánea Prolog. Tanto el lanzador como el bloque manual crean una base independiente cada vez; para conservar tus cambios, guarda la ruta que usaste y repite solo el comando del servidor con esa ruta.
+
+El correo de María viene de [`datos/catalogo-social.json`](datos/catalogo-social.json). [`backend/semillas.pl`](backend/semillas.pl) define la contraseña de prueba y guarda únicamente su hash en la base generada. El [cliente web](frontend/src/cliente_api.js) envía el formulario a `POST /api/autenticacion/ingreso` y el [backend](backend/autenticacion.pl) verifica la contraseña. El frontend no lee la base ni recibe el hash.
+
+</details>
+
+## Cómo funciona
+
+SWI-Prolog sirve la interfaz web y la API HTTP en el mismo origen, solo en la máquina local. Los datos se guardan en instantáneas nativas de Prolog, sin instalar un motor SQL ni importar una base. La [guía de arquitectura (PDF)](docs/Pamplona_Conecta_Arquitectura.pdf) sigue una petición desde el navegador hasta la persistencia; el [contrato del motor](docs/reglas-prolog.md) documenta cómo se calculan el puntaje y los filtros.
+
+<details>
+<summary>Reglas de privacidad, mensajería y moderación</summary>
+
+- **Perfil y amistades.** En **Mi perfil** puedes editar tu biografía y ocultar tu lista de amigos; el programa y la biografía siguen visibles para otras personas con sesión iniciada. Cada persona puede ver sus vínculos propios. Para un tercero, una amistad solo es visible si ambas personas muestran su lista. **Ver perfil → Conectar** envía una solicitud: la amistad se confirma cuando quien la recibe pulsa **Aceptar**.
+- **Recomendaciones.** El detalle y el recuento de amigos en común solo incluyen enlaces visibles. Las sugerencias de **Red extendida** explican la conexión de tercer grado sin ofrecer un recuento ni un detalle de amigos en común. Desde ambas tarjetas puedes abrir el perfil y conectar.
+- **Mensajes.** Abre **Ver perfil → Enviar mensaje** para iniciar una conversación. En **Mis mensajes** puedes filtrar por contacto y pulsar **Ver mensajes anteriores** para ampliar el historial. Solo pasa a **SPAM** un hilo con al menos un mensaje entrante de una cuenta restringida que no es tu amiga. Los hilos solo salientes o entre amigos permanecen en **Mensajes**. El quinto reporte de una cuenta distinta puede mover un hilo a **SPAM**; confirmar la amistad lo devuelve a **Mensajes** sin alterar el historial.
+- **Reportes y ocultamiento.** En **Ver perfil → Reportar usuario**, elige un motivo y, si quieres, añade un comentario. Solo puedes reportar una vez a cada persona. **No deseo ver a esta persona** solo la quita de tus sugerencias y no genera un reporte. Reportarla también la quita de tus sugerencias. Con cinco reportes de cuentas distintas, la cuenta deja de recomendarse a todos, pero sigue en la búsqueda con un aviso sin cifras. Solo la persona titular ve su recuento al iniciar sesión o recargar; la API no divulga quién reportó ni el contenido del reporte. No hay flujo de apelación.
+
+</details>
+
+## Verificar
+
+Ejecuta las pruebas desde la raíz. Para comprobar las reglas de recomendación sin iniciar el servidor:
+
+```bash
+swipl -q -g run_tests -t halt -s pruebas/reglas_sociales.pl
+```
+
+<details>
+<summary>Pruebas de persistencia, sesiones, frontend e integración HTTP</summary>
+
+```bash
+swipl -q -g run_tests -t halt -s pruebas/persistencia.pl
+swipl -q -g run_tests -t halt -s pruebas/autenticacion_nativa.pl
+swipl -q -g run_tests -t halt -s pruebas/social_nativo.pl
+swipl -q -g run_tests -t halt -s pruebas/semillas.pl
+node --check frontend/src/cliente_api.js
+node --check frontend/src/social.js
+node --check frontend/src/moderacion.js
+node --check frontend/src/mensajes.js
+node --check frontend/src/inspector.js
+node --test --test-reporter=dot pruebas/probar_*.mjs
+python3 -B -m unittest discover -s pruebas -p 'test_*.py'
+```
+
+Las pruebas de Prolog y las pruebas HTTP de Python usan bases nativas temporales; no necesitan datos locales preexistentes. Las pruebas de DOM (Node.js 22) cubren tarjetas, pestañas y cambios de sesión durante consultas y envíos.
+
+</details>
+
+## Referencia técnica
+
+<details>
+<summary>Demo pequeña y recuperación local de contraseña</summary>
+
+Desde la raíz, genera una base separada:
 
 ```bash
 base_demo="$(mktemp -d)/demo.db"
 swipl -q -s backend/servidor.pl -- 8093 "$base_demo" --demo
 ```
 
-1. Usa una ruta nueva para esta prueba. Si quieres conservar los cambios de esta demo tras reiniciar, vuelve a usar esa misma ruta nativa.
-2. Abre <http://127.0.0.1:8093/> e inicia sesión como `maria@unipamplona.edu.co` con `PamplonaDemo2026!`.
-3. Abre **2 amigos en común** en la tarjeta de Carlos Gómez: aparecen Ana Torres y Luis Mendoza. También puedes buscar a Carlos por nombre o programa.
-4. Abre **Ver perfil → Conectar**. La amistad aún no existe. Cierra sesión y entra como `carlos@unipamplona.edu.co` con la misma contraseña de demostración. En **Solicitudes recibidas**, pulsa **Aceptar** para confirmar la amistad.
+`--demo` habilita la recuperación local e instala un grafo de cinco cuentas ficticias si la base está vacía; no reemplaza cuentas existentes ni se combina con `--inspector`. En <http://127.0.0.1:8093/>, entra como María con las credenciales de arriba. Para probar la amistad, envía una solicitud a Carlos y cambia a `carlos@unipamplona.edu.co`, con la misma contraseña ficticia; en **Solicitudes recibidas**, pulsa **Aceptar**. Para probar mensajes, envía uno y cambia a la cuenta destinataria para leerlo. Si el puerto está ocupado, cámbialo en el comando y en la URL. Para conservar los cambios, reinicia con la misma ruta en vez de generar otra.
 
-En **Mi perfil** puedes editar tu biografía y dejar de mostrar tu lista de amigos. La biografía y el programa siguen visibles a otras personas con sesión iniciada. Cada persona puede ver sus propios enlaces; para un tercero, un enlace solo es visible si ambas personas publican su lista. El detalle y el recuento de amigos en común usan únicamente enlaces visibles.
+**No se envía correo real.** Desde **¿Olvidaste tu contraseña?**, indica el correo de prueba. En otra terminal local y privada, define `base_demo` con la ruta exacta de la base que estás usando y consulta el buzón de demostración:
 
-Las recomendaciones usan caminos visibles de dos o tres saltos. Las tarjetas de **Red extendida** explican la conexión sin ofrecer un recuento ni un detalle de amigos en común. Puedes abrir el perfil y conectar como con cualquier otra recomendación. El [catálogo ficticio](docs/demo-profesor.md) permite probar ambos tipos de tarjeta.
+```bash
+swipl -q -s scripts/leer_buzon.pl -- "$base_demo" maria@unipamplona.edu.co
+```
 
-`--demo` habilita la recuperación local y, si la base está vacía, instala el grafo pequeño de cinco usuarios con credenciales de prueba. No reemplaza cuentas existentes. Úsalo solo en una base de demostración separada; no se combina con `--inspector`. Para empezar sin datos de ejemplo, usa una ruta nueva y ejecuta `swipl -q -s backend/servidor.pl -- 8093 "$base"` sin opciones. Abre **Crear cuenta** y luego inicia sesión con esa cuenta.
+El comando imprime solo el token; si no hay uno vigente, sale con código `1`. Sustituye `TOKEN` en `http://127.0.0.1:8093/restablecer#token=TOKEN` (usa el puerto de la demo), cambia la contraseña y vuelve a iniciar sesión. El enlace vence a los 15 minutos y solo se usa una vez. Pedir otro invalida el anterior; cambiar la contraseña cierra todas las sesiones de esa cuenta. El buzón está en la instantánea, no en un archivo separado ni en un recurso HTTP. No compartas la base ni los tokens.
 
-El servidor escucha solo en la máquina local. Si el puerto 8093 está ocupado, cambia el puerto en el comando y en la URL. No abras `index.html` directamente.
+Para empezar sin datos ficticios, define `base` como una ruta nativa nueva en un directorio privado y ejecuta `swipl -q -s backend/servidor.pl -- 8093 "$base"` sin opciones. Abre **Crear cuenta** y luego inicia sesión. Sin `--demo`, la recuperación está deshabilitada.
 
-## Enviar y leer mensajes
+</details>
 
-1. Busca a alguien por su nombre. Abre **Ver perfil → Enviar mensaje** y escribe el primer mensaje.
-2. Vuelve a **Mis mensajes** para abrir la conversación desde **Mensajes** o **SPAM**. Puedes filtrar por contacto y usar **Ver mensajes anteriores** para ampliar el historial.
-3. Pulsa **Actualizar mensajes** para ver nuevos mensajes o cambios de bandeja. El catálogo de 100 cuentas incluye conversaciones de ejemplo; en la demo pequeña (`--demo`), envía un mensaje y entra con la cuenta destinataria para leerlo.
+<details>
+<summary>Traza SLD en terminal e inspector optativo en el navegador</summary>
 
-Solo pasa a **SPAM** una conversación en la que recibiste al menos un mensaje de una cuenta restringida que no es tu amiga. Una conversación solo saliente o entre amigos permanece en **Mensajes**. El quinto reporte de una cuenta distinta puede mover un hilo a **SPAM**; aceptar la amistad lo devuelve a **Mensajes** sin tocar el historial. El aviso no revela quién reportó ni el contenido de los reportes.
-
-## Reportar u ocultar a una persona
-
-Abre **Ver perfil → Reportar usuario**, elige un motivo y, si quieres, escribe un comentario. Puedes reportar a cada persona una sola vez. Los reportes, sus motivos y los nombres de quienes reportan son confidenciales: la API no publica esos datos.
-
-**No deseo ver a esta persona** la quita solo de tus recomendaciones y no genera un reporte. Un reporte también quita a esa persona de tus recomendaciones. Con cinco reportes de cuentas distintas, el perfil deja de recomendarse a todos, pero sigue en la búsqueda y muestra un aviso sin cifras. La persona titular ve su recuento y el aviso al iniciar sesión o recargar. Esta versión no incluye apelaciones.
-
-## Recuperar una contraseña en la demo
-
-1. Desde **Iniciar sesión**, abre **¿Olvidaste tu contraseña?** e ingresa el correo de tu cuenta de prueba. No se envía correo real.
-2. En otra terminal local y privada, usa la ruta exacta de la base de la demo y consulta el token vigente de tu cuenta:
-
-   ```bash
-   swipl -q -s scripts/leer_buzon.pl -- "$base_demo" maria@unipamplona.edu.co
-   ```
-
-   El comando devuelve solo el token por stdout; si no hay uno vigente, sale con código 1. Usa la ruta de la demo aunque no hayas definido `base_demo` en esta terminal.
-3. Abre `http://127.0.0.1:8093/restablecer#token=TOKEN` sustituyendo `TOKEN` por la salida anterior y usando el puerto de la demo. Confirma la contraseña nueva y vuelve a iniciar sesión.
-
-Cada enlace vence tras 15 minutos y se usa una sola vez. Pedir otro enlace invalida el anterior; completar el cambio cierra todas las sesiones de esa cuenta. El buzón es parte de la instantánea de prueba, no un archivo separado ni un recurso HTTP. No compartas la base ni los tokens. Sin `--demo` la recuperación está deshabilitada.
-
-## Ver la resolución SLD en una terminal
-
-Para seguir la recomendación de Carlos (4) para María (1), crea una base de prueba aparte. No hace falta iniciar el servidor:
+**Terminal.** Para seguir la recomendación de Carlos (4) para María (1), crea una base de prueba aparte. No hace falta iniciar el servidor:
 
 ```bash
 base="$(mktemp -d)/red.db"
@@ -88,13 +119,11 @@ swipl -q -s scripts/poblar_red.pl -- --salida "$base" &&
 swipl -q -s backend/diagnostico_sld.pl -- "$base" 1 4
 ```
 
-La traza resuelve solo las cláusulas de segundo grado de `motor_logico:sugerencia/4`, con las mismas reglas de visibilidad de aristas que la API. No busca rutas de tercer grado ni calcula puntajes. Muestra cláusulas, unificaciones, alternativas y fallos; en esta demo devuelve los puentes `2` y `3`. `member/2` y `dif/2` aparecen como primitivas; `SLDNF` marca la negación por fallo finito, separada de los pasos SLD positivos.
+La traza lee la instantánea sin adjuntarla ni escribir en ella, incluso si un servidor la usa. Muestra cláusulas, unificaciones, alternativas y fallos con IDs: en este caso, los puentes `2` y `3`. Solo resuelve las cláusulas de segundo grado de `motor_logico:sugerencia/4` con las mismas reglas de visibilidad que la API; no calcula puntajes ni evalúa los filtros posteriores de moderación u ocultamiento. `member/2` y `dif/2` aparecen como primitivas; `SLDNF` identifica la negación por fallo finito. Una prueba lógica no garantiza que la tarjeta aparezca. Las tarjetas normales muestran una explicación social, no la traza técnica.
 
-El diagnóstico lee una instantánea sin adjuntar ni escribir la base, incluso mientras el servidor la usa. Solo proyecta el grafo y muestra IDs; no revela cuentas, recuperaciones ni mensajes. Tampoco evalúa los filtros posteriores de moderación u ocultamiento: una prueba lógica no garantiza que se muestre la tarjeta. La interfaz muestra una explicación social, no la traza técnica. El código de salida es `0` si termina (incluso sin recomendación), `2` si la ruta o los participantes son inválidos, `3` si se alcanza el límite de la traza y `1` si no puede leer el grafo o resolver la regla.
+Códigos de salida: `0` si termina, incluso sin recomendación; `2` para una ruta o participantes inválidos; `3` si se alcanza el límite de la traza; `1` si no puede leer el grafo o resolver la regla.
 
-## Laboratorio ficticio en el navegador (opcional)
-
-En otra terminal, genera una **base de prueba separada** y arranca sin `--demo`:
+**Navegador.** Genera una base ficticia separada y arranca sin `--demo`:
 
 ```bash
 base_inspector="$(mktemp -d)/red-inspector.db"
@@ -102,11 +131,14 @@ swipl -q -s scripts/poblar_red.pl -- --salida "$base_inspector" &&
   swipl -q -s backend/servidor.pl -- 8095 "$base_inspector" --inspector
 ```
 
-Inicia sesión en <http://127.0.0.1:8095/> con la cuenta ficticia anterior y abre directamente <http://127.0.0.1:8095/inspector>. Sin el modo optativo, la página, sus archivos y las rutas de diagnóstico devuelven 404; la app no enlaza el inspector. Sigue los [tres escenarios reproducibles](docs/demo-profesor.md#laboratorio-aparte-inspector-en-el-navegador) para contrastar el veredicto y puntaje con las pruebas SLD/SLDNF, simular y restablecer.
+Inicia sesión en <http://127.0.0.1:8095/> con la cuenta ficticia anterior y abre <http://127.0.0.1:8095/inspector> en el mismo navegador. La app no enlaza el inspector; sin `--inspector`, su página, sus archivos y sus rutas de diagnóstico responden 404. Los [tres escenarios reproducibles](docs/demo-profesor.md#laboratorio-aparte-inspector-en-el-navegador) permiten contrastar el veredicto y el puntaje con las pruebas SLD/SLDNF, simular cambios y restablecerlos.
 
 Los tres endpoints requieren cookie y cabecera `X-Pamplona-Session`. `GET /api/diagnostico/reglas` lista 100 usuarios ficticios y 24 reglas. `GET /api/diagnostico/arbol?espectador_id=1&candidato_id=4` separa traza y veredicto. `POST /api/diagnostico/simular` recibe esos mismos IDs en JSON más `hipoteticos` (`privados`, `restringidos`, `enlaces_extra`, `enlaces_eliminados`, todos listas) y exige también `X-Pamplona-Request: 1`. La sesión solo controla el acceso: ninguno de estos endpoints lee el grafo de la cuenta ni guarda hipótesis.
 
-## Contrato de la API
+</details>
+
+<details>
+<summary>Contrato de la API, sesiones y persistencia</summary>
 
 | Petición | Resultado |
 | --- | --- |
@@ -129,29 +161,12 @@ Los tres endpoints requieren cookie y cabecera `X-Pamplona-Session`. `GET /api/d
 | `POST /api/autenticacion/recuperar` | En modo demo recibe `correo` y responde 202 con el mismo `mensaje` para direcciones válidas registradas o no. No devuelve el enlace. |
 | `POST /api/autenticacion/restablecer` | En modo demo recibe `token` y `clave`; devuelve `mensaje` al cambiarla o un 400 si el enlace o la clave son inválidos. |
 
-Cada recomendación conserva `id`, `nombre`, `programa`, `amigos_en_comun` y `total_amigos_en_comun`. Agrega `afinidad`, `puntaje`, `mismo_programa`, `razon_social` y `grado` (la distancia visible mínima, 2 o 3). No devuelve rutas, enlaces privados ni información de los reportes. Consulta el [contrato del motor](docs/reglas-prolog.md) para ver los pesos y filtros.
+Cada recomendación conserva `id`, `nombre`, `programa`, `amigos_en_comun` y `total_amigos_en_comun`. Agrega `afinidad`, `puntaje`, `mismo_programa`, `razon_social` y `grado` (la distancia visible mínima, 2 o 3). No devuelve rutas, enlaces privados ni información de los reportes.
 
 Las dos operaciones de recuperación responden 503 sin `--demo`. Las rutas sociales requieren sesión; sin ella responden 401.
 
-Para usar o revocar una sesión se necesitan tanto la cookie como la cabecera `X-Pamplona-Session` con `prueba_sesion`. El navegador guarda la prueba solo en el almacenamiento del origen (incluido el puerto). Todos los POST requieren JSON y `X-Pamplona-Request: 1`; no se habilita CORS. La base solo guarda hashes de las contraseñas y del par de credenciales de sesión; las sesiones vencen a las ocho horas.
+Para usar o revocar una sesión se necesitan tanto la cookie como la cabecera `X-Pamplona-Session` con `prueba_sesion`. El navegador guarda la prueba solo en el almacenamiento del origen (incluido el puerto). Todos los POST requieren JSON y `X-Pamplona-Request: 1`; no se habilita CORS. La base guarda hashes, no las contraseñas ni el par de credenciales de sesión en claro. Las sesiones vencen a las ocho horas.
 
-Cada cambio aceptado publica una instantánea completa; los rechazos no avanzan los contadores. La base y el archivo hermano `*.persistencia.lock` usan permisos `0600`: usa un directorio privado, no uses alias por enlace y conserva el candado. Usa una ruta nativa nueva, no reutilices una base SQLite ni su buzón: no se importan, sobrescriben ni eliminan. Sin un ajuste explícito, la lista de amigos es pública para personas con sesión iniciada.
+Cada cambio aceptado publica una instantánea completa; los rechazos no avanzan los contadores. La base y el archivo hermano `*.persistencia.lock` usan permisos `0600`: usa un directorio privado, no uses alias por enlace y conserva el candado. Usa una ruta nativa nueva, no reutilices una base SQLite ni su buzón: no se importan, sobrescriben ni eliminan. De forma predeterminada, la lista de amigos es pública para personas con sesión iniciada.
 
-## Verificar
-
-```bash
-swipl -q -g run_tests -t halt -s pruebas/persistencia.pl
-swipl -q -g run_tests -t halt -s pruebas/autenticacion_nativa.pl
-swipl -q -g run_tests -t halt -s pruebas/social_nativo.pl
-swipl -q -g run_tests -t halt -s pruebas/semillas.pl
-node --check frontend/src/cliente_api.js
-node --check frontend/src/social.js
-node --check frontend/src/moderacion.js
-node --check frontend/src/mensajes.js
-node --check frontend/src/inspector.js
-node --test --test-reporter=dot pruebas/probar_*.mjs
-swipl -q -g run_tests -t halt -s pruebas/reglas_sociales.pl
-python3 -B -m unittest discover -s pruebas -p 'test_*.py'
-```
-
-Ejecuta los comandos desde la raíz del proyecto. Las pruebas de Prolog y las pruebas HTTP de Python usan bases nativas temporales; no requieren datos locales preexistentes. Las pruebas de DOM verifican tarjetas, pestañas y cambios de sesión durante consultas y envíos.
+</details>
